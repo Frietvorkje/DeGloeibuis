@@ -16,18 +16,32 @@ SCALE_X0, SCALE_X1 = 424, 890
 BASELINE_Y = 238
 LOGGING_Y = 284
 MARKER_Y = 206
-LABEL_LANES = (168, 185)   # two rows of station labels above the dots
-LABEL_PAD = 1              # the text starts this far left of its dotted line
+LABEL_LANES = (162, 186)   # two rows of station labels above the dots
+LABEL_INDENT = 0.5         # the text starts this far right of its dotted line
 LABEL_HALF_HEIGHT = 7      # the dotted line stops this far under the middle of the text
+LINE_GAP = 1               # a dotted line passing a label stops this far from its text
+LABEL_GAP = 5              # space between two labels in the same row
+CROSSING_COST = 0.5        # a dotted line through another label is fine, but not preferred
 BEAM_WIDTH = 60            # label arrangements kept while placing them left to right
+RIGHT_EDGE_ZONE = 60       # this close to the end of the scale a label may hang left of its line
 
 
 class Label(NamedTuple):
     x: float
     y: float
     text: str
-    anchor: str        # "w": text starts at x, "e": text ends at x
+    anchor: str        # "w": starts at x, "e": ends at x
     dot_x: float
+    width: float
+    also: tuple[float, ...] = ()   # neighbouring dots of the same place that share this label
+
+    @property
+    def left(self) -> float:
+        return self.x if self.anchor == "w" else self.x - self.width
+
+    @property
+    def right(self) -> float:
+        return self.left + self.width
 
 
 class Dial:
@@ -109,77 +123,76 @@ class Dial:
             c.circle(self._x_for(band, station.khz), MARKER_Y, 3.5,
                      fill=T.MARKER if power else faint, outline="", tags="dial")
         labels = self._place_labels(band, stations, lambda s: measure(s) / c.k)
-        lowest: dict[float, float] = {}   # two names on one dot share one (shorter) line
-        for label in labels:
-            lowest[label.dot_x] = max(lowest.get(label.dot_x, 0), label.y)
-        for dot_x, y in lowest.items():
-            c.line(dot_x, MARKER_Y - 5, dot_x, y + LABEL_HALF_HEIGHT, fill=leader, dash=".",
-                   tags="dial")
+        for dot_x, label in _line_targets(labels).items():
+            for y0, y1 in _line_pieces(dot_x, label, labels):
+                c.line(dot_x, y0, dot_x, y1, fill=leader, dash=".", tags="dial")
         for label in labels:
             c.text(label.x, label.y, text=label.text, anchor=label.anchor, font=label_font,
                    fill=faint, tags="dial")
         c.tag_raise("needle")
 
     def _place_labels(self, band, stations, width_of) -> list[Label]:
-        """Give stations a label in one of the lanes above their dot.
+        """Give every station a label in one of the two rows above its dot.
 
-        Per station it may use the place (city/village), a shortened place, the streek name
-        or its short code. The text starts right above its dot, so the dotted line from the
-        dot ends just under the first letter (only at the right edge of the glass does the
-        text end above the line instead). A dotted line may not cut through a label in a
-        lower lane, and labels in a lane may not touch. A small beam search goes left to
-        right and keeps the arrangements that label the most dots, preferring longer names.
-        Neighbouring dots with the same place share one label; two stations on exactly the
-        same frequency get their names stacked above the one dot.
+        Per station it may use the place (city/village), a shortened place, the streek,
+        its code or a cut-off place name: whatever it takes so no dot goes without one.
+        The text starts just right of the dotted line from its dot. Near the right end of
+        the scale (108 MHz is popular) it may end left of the line instead, and must if it
+        would run off the glass. Labels in a row may not touch; a dotted line may pass
+        behind a label in the lower row (it is interrupted there), but that costs a little.
+        A small beam search goes left to right and keeps the arrangements that label the
+        most dots, then prefer the longer names. Neighbouring dots of the same place share
+        one label (each with its own line up to it); two stations on exactly the same
+        frequency get their names stacked above the one dot.
         """
         gx0, _, gx1, _ = GLASS
         lo, hi = gx0 + 6, gx1 - 6
-        gap = 8
-        # lanes ordered from the dots upwards: a label in lane i crosses lanes 0..i-1
-        lanes = sorted(LABEL_LANES, reverse=True)
+        lanes = sorted(LABEL_LANES, reverse=True)   # from the dots upwards
 
-        items = []   # (x, [(text, width), ...]) per dot that wants its own label
-        last = (None, -1e9)
+        items = []   # [x, [(text, width), ...], [x of dots sharing it]] per label wanted
         for station in stations:
             x = self._x_for(band, station.khz)
             options = label_options(station)
-            if options[0] == last[0] and x - last[1] < 14:
-                continue   # practically the same spot and the same place: one label is enough
-            last = (options[0], x)
-            items.append((x, [(t, width_of(t)) for t in options]))
+            if (items and items[-1][1][0][0] == options[0]
+                    and x - max([items[-1][0], *items[-1][2]]) < 14):
+                items[-1][2].append(x)   # practically the same spot and the same place
+                continue
+            items.append([x, [(t, width_of(t)) for t in options], []])
 
-        # state: (score, lane ends, lane owners, labels). A lane's end is the right edge of
-        # what is in it; its owner says which dot put it there: +x for a name, -x for a
-        # dotted line passing through. Names on one dot may share its line (it stops at the
-        # lowest name), so a dot's own name or line never blocks its other names.
+        # state: (score, row ends, row owners, labels): a row's end is the right edge of its
+        # last label, the owner is that label's dot (names on one dot may stack freely)
         none = (-1e9,) * len(lanes)
         beam = [(0.0, none, none, ())]
-        for x, options in items:
+        for x, options, also in items:
             nxt = {}
             for score, ends, owners, labels in beam:
-                choices = [(score - 0.01, ends, owners, labels)]   # a bare dot is allowed
+                choices = [(score - 1000, ends, owners, labels)]   # bare: only if nothing fits
                 for rank, (text, w) in enumerate(options):
-                    if x - LABEL_PAD + w <= hi:            # text starts above the line
-                        start, anchor, tx = x - LABEL_PAD, "w", x - LABEL_PAD
-                    else:                                  # right edge: text ends above it
-                        start, anchor, tx = x + LABEL_PAD - w, "e", x + LABEL_PAD
-                    for depth in range(len(lanes)):
-                        if any(ends[d] + 3 > x and abs(owners[d]) != x for d in range(depth)):
-                            break   # the dotted line would cut through a lower label
-                        if owners[depth] == x:
-                            continue   # this dot already has a name in this lane
-                        if owners[depth] != -x and start < max(lo, ends[depth] + gap):
-                            continue
+                    right = (x + LABEL_INDENT, "w", 0.0)
+                    left = (x - LABEL_INDENT - w, "e", 0.5)
+                    if x + LABEL_INDENT + w > hi:          # runs off the glass: left only
+                        sides = [left]
+                    elif x > SCALE_X1 - RIGHT_EDGE_ZONE:   # near the edge: whatever fits
+                        sides = [right, left]
+                    else:
+                        sides = [right]
+                    for start, anchor, cost in sides:
                         if start < lo:
                             continue
-                        new_ends, new_owners = list(ends), list(owners)
-                        new_ends[depth], new_owners[depth] = max(start + w, x), x
-                        for d in range(depth):              # the dotted line passes here
-                            if abs(new_owners[d]) != x:
-                                new_ends[d], new_owners[d] = max(new_ends[d], x), -x
-                        gain = 100 - rank - depth * 0.05   # a label beats any nicer layout
-                        choices.append((score + gain, tuple(new_ends), tuple(new_owners),
-                                        labels + (Label(tx, lanes[depth], text, anchor, x),)))
+                        for depth in range(len(lanes)):
+                            if owners[depth] == x:
+                                continue   # this dot already has a name in this row
+                            if start < ends[depth] + LABEL_GAP:
+                                continue
+                            crossings = sum(1 for d in range(depth)
+                                            if ends[d] + LINE_GAP > x and owners[d] != x)
+                            new_ends, new_owners = list(ends), list(owners)
+                            new_ends[depth], new_owners[depth] = start + w, x
+                            gain = 100 - rank - cost - crossings * CROSSING_COST - depth * .05
+                            tx = start if anchor == "w" else start + w
+                            label = Label(tx, lanes[depth], text, anchor, x, w, tuple(also))
+                            choices.append((score + gain, tuple(new_ends), tuple(new_owners),
+                                            labels + (label,)))
                 for choice in choices:
                     key = tuple(round(e) for e in choice[1]) + choice[2]
                     if key not in nxt or choice[0] > nxt[key][0]:
@@ -197,6 +210,40 @@ class Dial:
                width=3, tags="needle")
         c.line(x, top, x, gy1 - 6, fill=T.NEEDLE if power else "#5e2520", width=3, tags="needle")
         c.rect(x - 4, top - 4, x + 4, top + 3, fill="#7a120d", outline="", tags="needle")
+
+
+def _line_targets(labels: list[Label]) -> dict[float, Label]:
+    """Which label each dot's dotted line runs up to. A dot with names stacked above it
+    gets one line to the lowest; dots sharing a label each get a line up to it."""
+    targets: dict[float, Label] = {}
+    for label in labels:
+        for x in (label.dot_x, *label.also):
+            if x not in targets or label.y > targets[x].y:
+                targets[x] = label
+    return targets
+
+
+def _line_pieces(x: float, target: Label, labels: list[Label]) -> list[tuple[float, float]]:
+    """The dotted line from the dot at x up to just under its label, with a gap wherever
+    it passes behind another label, so that text always stays readable on top."""
+    top = target.y + LABEL_HALF_HEIGHT
+    pieces = [(MARKER_Y - 5, top)]
+    for other in labels:
+        if other is target or not other.left - LINE_GAP <= x <= other.right + LINE_GAP:
+            continue
+        hole_lo = other.y + LABEL_HALF_HEIGHT + LINE_GAP     # (y grows downwards)
+        hole_hi = other.y - LABEL_HALF_HEIGHT - LINE_GAP
+        cut = []
+        for y0, y1 in pieces:                                # y0 below, y1 above
+            if hole_hi >= y0 or hole_lo <= y1:
+                cut.append((y0, y1))
+                continue
+            if y0 > hole_lo:
+                cut.append((y0, hole_lo))
+            if hole_hi > y1:
+                cut.append((hole_hi, y1))
+        pieces = cut
+    return [(y0, y1) for y0, y1 in pieces if y0 - y1 > 1]
 
 
 def streek_code(name: str) -> str:
@@ -227,15 +274,24 @@ def short_place(name: str) -> str:
 
 
 def label_options(station) -> list[str]:
-    """Labels to try for a station, longest/most precise first."""
+    """Labels to try for a station, most precise first, down to a couple of letters."""
     options = []
-    if is_known(station.location):
-        options.append(station.location)
-        short = short_place(station.location)
-        if short != station.location:
-            options.append(short)
+    place = station.location if is_known(station.location) else ""
+    if place:
+        options += [place, short_place(place)]
     if station.region:
-        options += [station.region, streek_code(station.region)]
-    elif is_known(station.location):
-        options.append(station.location[:3] + ".")   # no streek known: shortened place name
-    return options or [station.name[:3] + "."]
+        options.append(station.region)
+    if place:                          # 'Vriez.' says more than 'TW'
+        options.append(_cut(short_place(place), 5))
+    if station.region:
+        options.append(streek_code(station.region))
+    if place:
+        options.append(_cut(short_place(place), 3))
+    if not options:
+        options = [_cut(station.name, 4)]
+    return list(dict.fromkeys(options))   # without repeats, order kept
+
+
+def _cut(name: str, letters: int) -> str:
+    name = name.strip()
+    return name if len(name) <= letters + 1 else name[:letters].rstrip(" -") + "."

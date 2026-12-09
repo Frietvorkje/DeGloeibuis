@@ -15,9 +15,10 @@ from .stations import Snapshot, Station, is_known, phone_key
 class StationCatalog:
     """Fetches every source; if one site is down, its last known stations stay on the dial."""
 
-    def __init__(self, geheimezender, piratenfm) -> None:
+    def __init__(self, geheimezender, piratenfm, regions=None) -> None:
         self._gz = geheimezender
         self._pfm = piratenfm
+        self._regions = regions   # RegionFinder: a streek for Piraten.FM-only stations
         self._last_gz: list[Station] = []
         self._last_pfm: list[Station] = []
 
@@ -35,6 +36,11 @@ class StationCatalog:
             raise RuntimeError("; ".join(errors))   # monitor keeps the previous snapshot
 
         stations = merge_stations(self._last_gz, self._last_pfm)
+        if self._regions is not None:
+            try:
+                self._regions.fill(stations)
+            except Exception:
+                pass   # a missing streek is cosmetic: never lose the station list over it
         return Snapshot(
             stations=stations,
             total_listeners=sum(s.listeners for s in stations),

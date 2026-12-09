@@ -8,11 +8,12 @@ The station list refreshes in the background every minute.
 
 Copyright (C) 2026 Frietvorkje - licensed under the GNU GPL v3 (see LICENSE).
 """
-__version__ = "1.1.1"
+__version__ = "1.1.2"
 
 from engine import (AudioEngine, GeheimezenderScraper, MediaControls, PiratenFmScraper,
-                    PlaylistResolver, StationCatalog, StationMonitor, Tuner, ensure_artwork_png,
-                    ensure_icon_ico, ensure_static_wav)
+                    PlaylistResolver, RegionFinder, StationCatalog, StationMonitor, Tuner,
+                    ensure_artwork_png, ensure_icon_ico, ensure_static_wav)
+from engine.scraper import USER_AGENT
 from gui import RadioApp
 
 REFRESH_SECONDS = 60
@@ -20,7 +21,8 @@ REFRESH_SECONDS = 60
 
 def main() -> None:
     tuner = Tuner(band_key="FM")
-    catalog = StationCatalog(GeheimezenderScraper(), PiratenFmScraper())
+    catalog = StationCatalog(GeheimezenderScraper(), PiratenFmScraper(),
+                             regions=RegionFinder(user_agent=USER_AGENT))
     monitor = StationMonitor(catalog, interval=REFRESH_SECONDS)
     audio = AudioEngine(PlaylistResolver(), static_wav=ensure_static_wav())
     media = MediaControls(artwork_path=ensure_artwork_png())   # lock screen / media keys

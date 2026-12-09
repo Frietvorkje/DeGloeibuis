@@ -15,6 +15,9 @@ ze op hun eigen frequentie op de afstemschaal. Tussen de zenders hoor je ruis, n
 
 - 📻 **Afstemmen zoals op een echte radio**: sleep de rode naald, draai aan de afstemknop of gebruik
   het muiswiel. FM in stappen van 0,1 MHz, plus middengolf (MG) en korte golf (KG).
+- 🗺️ **Plaatsnamen op de schaal**, zoals op oude radio's. Geeft een zender alleen zijn plaats
+  door, dan zoekt de radio de streek erbij (via de gratis
+  [PDOK Locatieserver](https://www.pdok.nl/) van de overheid, één keer per plaats).
 - 🔎 **ZOEK ◀ ▶**: de naald zoekt door de ruis naar de vorige of volgende zender.
 - 🟢 **Afstemoog**: het groene 'magische oog' sluit zich als je goed op een zender zit.
 - 🗂 **Zenderkaartje** met de naam, frequentie, regio, het verzoeknummer en het aantal luisteraars.
