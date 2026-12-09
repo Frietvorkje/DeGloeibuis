@@ -1,13 +1,15 @@
-# ☠ Etherpiraat
+# ☠ De Gloeibuis
 
 **Een ouderwetse buizenradio voor Nederlandse piratenzenders**, Achterhoekse editie.
 Draai aan de knop, zoek door de ruis en stuit op de zenders die nu in de lucht zijn.
 
-![Etherpiraat](docs/screenshot.png)
+![De Gloeibuis](docs/screenshot.png)
 
-Etherpiraat haalt elke minuut de live streams op van
+De Gloeibuis haalt elke minuut de live streams op van
 [geheimezender.com](https://geheimezender.com) en [piraten.fm](https://piraten.fm) en zet
 ze op hun eigen frequentie op de afstemschaal. Tussen de zenders hoor je ruis, net als vroeger.
+
+> Tot versie 1.0.1 heette dit project *Etherpiraat*.
 
 ## Wat kan het?
 
@@ -21,15 +23,35 @@ ze op hun eigen frequentie op de afstemschaal. Tussen de zenders hoor je ruis, n
 - 🔒 **Windows-mediabediening**: pauze, vorige en volgende vanaf het vergrendelscherm,
   de volume-pop-up en de mediatoetsen op je toetsenbord.
 - 🪵 **Geen saai venster**: de radio zelf is het venster. Sleep hem aan het hout over je bureaublad.
+- 🐧 **Windows én Linux**, zonder VLC: op Windows speelt de ingebouwde mediaspeler van Windows,
+  op Linux GStreamer.
 
-## Downloaden
+## Downloaden (Windows)
 
-1. Installeer **[VLC media player](https://www.videolan.org/vlc/)** (64-bit). Etherpiraat speelt het geluid af via VLC.
-2. Download `Etherpiraat.exe` bij de nieuwste **[release](../../releases/latest)**.
-3. Dubbelklik en draaien maar.
+1. Download `DeGloeibuis.exe` bij de nieuwste **[release](../../releases/latest)**.
+2. Dubbelklik en draaien maar. VLC is niet meer nodig.
 
 > Windows SmartScreen kan de eerste keer waarschuwen, omdat de exe niet ondertekend is:
 > kies *Meer info* → *Toch uitvoeren*.
+
+## Linux
+
+Eenmalig de systeempakketten installeren (Debian/Ubuntu):
+
+```sh
+sudo apt install python3 python3-venv python3-tk python3-gi gir1.2-gstreamer-1.0 \
+  gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+  gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pulseaudio
+```
+
+Download de broncode van de nieuwste release (of `git clone`) en start:
+
+```sh
+bash gloeibuis.sh
+```
+
+De eerste keer maakt het script een `.venv-linux` aan en installeert de Python-pakketten.
+De mediabediening op het vergrendelscherm is (nog) alleen voor Windows.
 
 ## Bediening
 
@@ -43,28 +65,32 @@ ze op hun eigen frequentie op de afstemschaal. Tussen de zenders hoor je ruis, n
 | Meerdere zenders op één frequentie | WISSEL | spatiebalk |
 | Venster verplaatsen | het hout vastpakken en slepen | |
 
-## Zelf draaien vanaf de broncode
+## Zelf draaien vanaf de broncode (Windows)
 
-Benodigd: Windows, [Python](https://www.python.org/) 3.10 of nieuwer (getest met 3.15) en VLC (64-bit).
+Benodigd: [Python](https://www.python.org/) 3.10 of nieuwer (getest met 3.15).
 
 ```bat
-pip install -r requirements.txt
-python etherpiraat.py
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python gloeibuis.py
 ```
 
-Zelf een exe bouwen: dubbelklik `build_exe.bat`. Het resultaat komt in `program\Etherpiraat.exe`.
+Zelf een exe bouwen: dubbelklik `build_exe.bat` (gebruikt `.venv` als die er is).
+Het resultaat komt in `program\DeGloeibuis.exe`.
 
 ## Hoe zit het in elkaar?
 
 ```
-etherpiraat.py      start de radio: koppelt de engine aan de GUI
+gloeibuis.py        start de radio: koppelt de engine aan de GUI
+gloeibuis.sh        starter voor Linux
 engine/             alles zonder scherm
   scraper.py          zenderlijst van geheimezender.com (+ .pls-afspeellijsten volgen)
   piratenfm.py        zenderlijst van piraten.fm (de JSON-API achter hun app)
   catalog.py          beide lijsten samenvoegen en de beste stream kiezen
   monitor.py          ververst de lijst elke minuut op de achtergrond
   tuner.py            welke zender pakt de naald op?
-  audio.py            geluid via VLC (zender + ruis), in een eigen thread
+  audio.py            geluid (zender + ruis), in een eigen thread
+  audio_players.py    de spelers zelf: Windows-mediaspeler of GStreamer (Linux)
   media_controls.py   Windows-mediabediening (vergrendelscherm, mediatoetsen)
   noise.py, artwork.py  ruis, hoesje en icoon, gemaakt in code
 gui/                de radio zelf (tkinter-canvas)
@@ -72,7 +98,7 @@ gui/                de radio zelf (tkinter-canvas)
 
 ## Disclaimer
 
-Etherpiraat is een hobbyproject en heeft **niets te maken met** Geheimezender.com, Piraten.FM
+De Gloeibuis is een hobbyproject en heeft **niets te maken met** Geheimezender.com, Piraten.FM
 of de zenders zelf. Het programma speelt alleen af wat die sites openbaar online zetten: het
 zendt niets uit en slaat niets op. Alle namen, streams en gegevens zijn van hun eigenaren.
 Werken de sites op een dag anders, dan kan het nodig zijn de app bij te werken.

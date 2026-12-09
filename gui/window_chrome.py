@@ -55,7 +55,15 @@ def minimize(root: tk.Tk) -> None:
     if IS_WINDOWS:
         ctypes.windll.user32.ShowWindow(_hwnd(root), SW_MINIMIZE)
     else:
+        # Tk refuses to iconify an override-redirect window: hand it back to the
+        # window manager for a moment and go borderless again once it is restored.
+        root.overrideredirect(False)
         root.iconify()
+
+        def restored(_event=None):
+            root.unbind("<Map>")
+            root.overrideredirect(True)
+        root.bind("<Map>", restored)
 
 
 def center_on_screen(root: tk.Tk, width_px: int, height_px: int) -> None:

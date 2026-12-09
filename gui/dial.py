@@ -151,8 +151,8 @@ def label_options(station) -> list[str]:
     options = []
     if is_known(station.location):
         options.append(station.location)
-    if station.regio:
-        options += [station.regio, streek_code(station.regio)]
+    if station.region:
+        options += [station.region, streek_code(station.region)]
     elif is_known(station.location):
         options.append(station.location[:3] + ".")   # no streek known: shortened place name
     return options or [station.name[:3] + "."]

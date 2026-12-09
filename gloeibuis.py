@@ -1,13 +1,14 @@
-"""Etherpiraat - an old-fashioned radio for the pirate streams on geheimezender.com and piraten.fm.
+"""De Gloeibuis - an old-fashioned radio for the pirate streams on geheimezender.com and piraten.fm.
 
 Turn the knob or drag the red needle across the dial to find stations.
 The station list refreshes in the background every minute.
 
-    python etherpiraat.py
+    python gloeibuis.py        (Windows)
+    bash gloeibuis.sh          (Linux)
 
 Copyright (C) 2026 Frietvorkje - licensed under the GNU GPL v3 (see LICENSE).
 """
-__version__ = "1.0.1"
+__version__ = "1.1.0"
 
 from engine import (AudioEngine, GeheimezenderScraper, MediaControls, PiratenFmScraper,
                     PlaylistResolver, StationCatalog, StationMonitor, Tuner, ensure_artwork_png,

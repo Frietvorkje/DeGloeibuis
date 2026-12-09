@@ -115,7 +115,7 @@ def is_known(text: str) -> bool:
 class Station:
     stream_id: str        # stable key: "achterhoek1" (geheimezender) or "pfm-acu68d" (piraten.fm)
     label: str            # the site's own name for the stream, e.g. "Achterhoek1"
-    regio: str
+    region: str
     name: str             # "De Vrolijke Bouwvakker"
     frequency_text: str   # "98.70 MHz" exactly as published
     khz: int | None

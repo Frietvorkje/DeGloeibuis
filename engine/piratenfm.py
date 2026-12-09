@@ -20,7 +20,7 @@ SOURCE = "Piraten.FM"
 API_URL = "https://piraten.fm/stations/"
 LISTEN_URL = "https://piraten.fm/stations/{id}/listen/{fmt}"
 BEST_STREAM = ("MP3", 192, "mp3")   # codec, kbps, url part: the best quality the site offers
-USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Etherpiraat/1.0"
+USER_AGENT = "Mozilla/5.0 DeGloeibuis/1.1"
 
 
 class PiratenFmScraper:
@@ -51,7 +51,7 @@ def _parse_station(item: dict) -> Station | None:
     return Station(
         stream_id=f"pfm-{station_id.lower()}",
         label=station_id,
-        regio="",
+        region="",
         name=str(item.get("name") or station_id).strip(),
         frequency_text=frequency,
         khz=parse_frequency(frequency),

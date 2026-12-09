@@ -1,38 +1,16 @@
-"""Sound through VLC: one player for the station, one for the static loop.
+"""Sound without VLC: one player for the station, one for the static loop.
 
-All slow VLC work (stop, opening a network stream, resolving playlists) happens on a
-worker thread, so neither the GUI nor the station refresh can make the sound stutter.
+Windows uses its built-in media player (WinRT), Linux uses GStreamer; see audio_players.py.
+All slow work (stop, opening a network stream, resolving playlists) happens on a worker
+thread, so neither the GUI nor the station refresh can make the sound stutter.
 """
 from __future__ import annotations
 
-import os
 import queue
-import sys
 import threading
 import time
 
-
-def _point_python_vlc_at_vlc() -> None:
-    """Help python-vlc find a normal VLC install on Windows."""
-    if sys.platform != "win32":
-        return
-    for base in (os.environ.get("ProgramFiles", r"C:\Program Files"),
-                 os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")):
-        folder = os.path.join(base, "VideoLAN", "VLC")
-        if os.path.isfile(os.path.join(folder, "libvlc.dll")):
-            os.add_dll_directory(folder)
-            os.environ.setdefault("PYTHON_VLC_LIB_PATH", os.path.join(folder, "libvlc.dll"))
-            os.environ.setdefault("PYTHON_VLC_MODULE_PATH", os.path.join(folder, "plugins"))
-            return
-
-
-_point_python_vlc_at_vlc()
-try:
-    import vlc
-    VLC_ERROR: str | None = None
-except Exception as exc:  # ImportError, OSError (dll), ...
-    vlc = None
-    VLC_ERROR = f"{exc.__class__.__name__}: {exc}"
+from .audio_players import create_player, file_uri
 
 RETRY_DELAY = 4.0
 MAX_RETRIES = 3
@@ -51,34 +29,17 @@ class AudioEngine:
         self._attempts = 0
         self._retry_at = 0.0
         self._started_at = 0.0
-        self.error = VLC_ERROR
-        self.available = vlc is not None
-        if not self.available:
-            return
-        try:
-            args = ["--no-video", "--quiet", "--network-caching=2500"]
-            if sys.platform == "win32":
-                # The default Windows output (mmdevice/WASAPI) shares ONE volume between all
-                # players in the process, so muting the static would also mute the station.
-                # DirectSound gives every player its own volume.
-                args.append("--aout=directsound")
-            self._vlc = vlc.Instance(*args)
-            if self._vlc is None:
-                raise RuntimeError("libvlc kon niet starten")
-            self._radio = self._vlc.media_player_new()
-            self._static = self._vlc.media_player_new()
-            if static_wav:
-                media = self._vlc.media_new_path(static_wav)
-                media.add_option("input-repeat=65535")
-                self._static.set_media(media)
-        except Exception as exc:
-            self.available = False
-            self.error = f"{exc.__class__.__name__}: {exc}"
-            return
-        self._thread = threading.Thread(target=self._run, name="geluidsman", daemon=True)
+        self.error: str | None = None
+        self.available = False
+        self._static_url = file_uri(static_wav) if static_wav else None
+        self._ready = threading.Event()
+        self._closing = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="audio-worker", daemon=True)
         self._thread.start()
+        if not self._ready.wait(timeout=10):
+            self.error = "Audio initialization timed out"
+            self._closing.set()
 
-    # ---- called from the GUI thread; all of these return immediately ----
     def tune(self, key: str, url: str) -> None:
         """url may be a playlist (.pls etc.) or a direct stream; the resolver sorts it out."""
         self._put(("tune", key, url))
@@ -102,18 +63,43 @@ class AudioEngine:
             return self._status
 
     def shutdown(self) -> None:
-        if self.available:
-            self._put(("quit",))
-            self._thread.join(timeout=2.0)
+        self._closing.set()
+        self._cmds.put(("quit",))
+        self._thread.join(timeout=2.0)
 
     def _put(self, cmd) -> None:
         if self.available:
             self._cmds.put(cmd)
 
-    # ---- worker thread ----
     def _run(self) -> None:
+        players = []
+        try:
+            self._radio = create_player()
+            players.append(self._radio)
+            self._static = create_player(loop=True)
+            players.append(self._static)
+            self.available = not self._closing.is_set()
+        except Exception as exc:
+            self.error = f"{exc.__class__.__name__}: {exc}"
+        finally:
+            self._ready.set()
+        try:
+            if self.available:
+                self._work()
+        except Exception as exc:
+            self.error = f"{exc.__class__.__name__}: {exc}"
+            self.available = False
+            self._set_status("error", self.error)
+        finally:
+            for player in reversed(players):
+                try:
+                    player.close()
+                except Exception:
+                    pass
+
+    def _work(self) -> None:
         running = True
-        while running:
+        while running and not self._closing.is_set():
             try:
                 cmds = [self._cmds.get(timeout=0.1)]
             except queue.Empty:
@@ -132,13 +118,15 @@ class AudioEngine:
                 if cmd[0] == "tune" and i == last_tune:
                     self._do_tune(cmd[1], cmd[2])
                 elif cmd[0] == "static":
-                    self._static.play() if cmd[1] else self._static.stop()
+                    if cmd[1] and self._static_url:
+                        self._static.play(self._static_url)
+                    else:
+                        self._static.stop()
+            if not running or self._closing.is_set():
+                break
             self._apply_levels()
             self._watch_stream()
-        self._radio.stop()
-        self._static.stop()
-        self._radio.release()
-        self._static.release()
+            self._static.state()  # drain events and loop the Linux static WAV
 
     def _set_status(self, state: str, detail: str = "") -> None:
         with self._lock:
@@ -147,8 +135,8 @@ class AudioEngine:
     def _apply_levels(self) -> None:
         with self._lock:
             volume, radio_gain, static_gain = self._levels
-        self._radio.audio_set_volume(int(round(volume * radio_gain)))
-        self._static.audio_set_volume(int(round(volume * static_gain)))
+        self._radio.set_volume(volume * radio_gain / 100)
+        self._static.set_volume(volume * static_gain / 100)
 
     def _do_tune(self, key: str | None, url: str | None, force: bool = False) -> None:
         if not force and key == self._key and self._status[0] in ("connecting", "playing"):
@@ -157,20 +145,21 @@ class AudioEngine:
             self._attempts = 0
         self._radio.stop()
         self._key, self._url = key, url
+        self._started_at = time.monotonic()
         if key is None:
             self._set_status("idle")
             return
         self._set_status("connecting")
         try:
             stream_url = self._resolver.resolve(url)
+            if self._closing.is_set():
+                return
+            self._radio.set_volume(0)
+            self._radio.play(stream_url)
+            self._started_at = time.monotonic()
         except Exception as exc:
-            self._set_status("error", f"afspeellijst onbereikbaar ({exc.__class__.__name__})")
+            self._set_status("error", f"Failed to open stream ({exc})")
             self._retry_at = time.monotonic() + RETRY_DELAY
-            return
-        self._radio.set_media(self._vlc.media_new(stream_url))
-        self._radio.audio_set_volume(0)   # stay quiet until _apply_levels sets the real volume
-        self._radio.play()
-        self._started_at = time.monotonic()
 
     def _watch_stream(self) -> None:
         if self._key is None:
@@ -182,15 +171,15 @@ class AudioEngine:
                 self._resolver.forget(self._url)
                 self._do_tune(self._key, self._url, force=True)
             return
-        state = self._radio.get_state()
-        if state == vlc.State.Playing:
+        state, detail = self._radio.state()
+        if state == "playing":
             if self._status[0] != "playing":
                 self._attempts = 0
                 self._set_status("playing")
-        elif state == vlc.State.Error or (
-            state in (vlc.State.Ended, vlc.State.Stopped) and now - self._started_at > START_GRACE
+        elif state == "error" or (
+            state == "stopped" and now - self._started_at > START_GRACE
         ):
-            self._set_status("error", "stream valt weg")
+            self._set_status("error", detail or "Stream disconnected")
             self._retry_at = now + RETRY_DELAY
-        elif self._status[0] != "connecting" and state in (vlc.State.Opening, vlc.State.Buffering):
+        elif self._status[0] != "connecting" and state == "connecting":
             self._set_status("connecting")

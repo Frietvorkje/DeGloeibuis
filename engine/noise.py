@@ -11,7 +11,7 @@ from array import array
 
 
 def ensure_static_wav(path: str | None = None, seconds: float = 4.0, rate: int = 22_050) -> str:
-    path = path or os.path.join(tempfile.gettempdir(), "etherpiraat_ruis_v1.wav")
+    path = path or os.path.join(tempfile.gettempdir(), "gloeibuis_ruis_v1.wav")
     if os.path.isfile(path) and os.path.getsize(path) > 1000:
         return path
 

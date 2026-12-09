@@ -61,7 +61,7 @@ class RadioApp:
         chrome.make_borderless(self.root)   # the radio itself is the window
 
         self.power = True
-        self.volume = 55.0
+        self.volume = 50.0
         self.choice = 0                  # which station when several share one frequency
         self.current = None              # station the needle is on
         self.strength = 0.0
@@ -112,10 +112,13 @@ class RadioApp:
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.root.after(POLL_MS, self._poll)
         if not self.audio.available:
+            if sys.stderr is not None:   # None in the windowed exe
+                print(f"Audio initialization failed: {self.audio.error}", file=sys.stderr)
             self.root.after(500, lambda: messagebox.showwarning(
                 "Geen geluid",
-                "VLC kon niet worden geladen, dus je hoort niks.\n\n"
-                "Installeer VLC (64-bit) en 'pip install python-vlc'.\n\n"
+                "Het geluid kon niet worden gestart, dus je hoort niks.\n\n"
+                "Windows: installeer de pakketten uit requirements.txt.\n"
+                "Linux: installeer GStreamer en Python GObject (zie README.md).\n\n"
                 f"Details: {self.audio.error}"))
         self.root.mainloop()
 
@@ -429,7 +432,7 @@ class RadioApp:
         else:
             stamp, color = "", T.STAMP_RED
 
-        place = [p for p in (station.regio, station.location) if is_known(p)]
+        place = [p for p in (station.region, station.location) if is_known(p)]
         first = "  ·  ".join([station.frequency_text, *place])
         source = f"Via {station.source}"
         if station.kbps:
@@ -448,7 +451,7 @@ class RadioApp:
     def _update_status(self) -> None:
         snap = self.snapshot
         if not self.audio.available:
-            text = "Geen geluid: VLC niet gevonden (installeer VLC 64-bit + python-vlc)"
+            text = "Geen geluid: audio kon niet starten (zie de melding bij het opstarten)"
         elif snap is None:
             text = "Zenders opzoeken op geheimezender.com…"
         elif snap.fetched_at is None:
@@ -525,12 +528,12 @@ class RadioApp:
         if not self.power and self.media.shown:
             title, artist, album = self.media.shown[:3]   # keep showing what was last on
         elif station is not None:
-            place = [p for p in (station.regio, station.location) if is_known(p)]
+            place = [p for p in (station.region, station.location) if is_known(p)]
             title = station.name
             artist = "  ·  ".join([station.frequency_text, *place])
-            album = f"Etherpiraat · via {station.source}"
+            album = f"De Gloeibuis · via {station.source}"
         else:
             title = "~ ruis ~"
             artist = f"{band.format(self.tuner.snapped)}  ·  zoeken…"
-            album = "Etherpiraat"
+            album = "De Gloeibuis"
         self.media.show(title, artist, album, playing=self.power)

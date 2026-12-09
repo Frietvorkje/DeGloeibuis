@@ -1,11 +1,13 @@
 requests
 beautifulsoup4
-python-vlc   # also needs VLC itself installed (same 32/64-bit as Python)
 
-# Windows media controls (lock screen overlay + media keys)
+# Windows: sound (built-in media player) and media controls (lock screen + media keys)
 winrt-runtime; sys_platform == "win32"
 winrt-Windows.Foundation; sys_platform == "win32"
 winrt-Windows.Media; sys_platform == "win32"
+winrt-Windows.Media.Core; sys_platform == "win32"
 winrt-Windows.Media.Playback; sys_platform == "win32"
 winrt-Windows.Storage; sys_platform == "win32"
 winrt-Windows.Storage.Streams; sys_platform == "win32"
+
+# Linux: install PyGObject + GStreamer through your distribution (see README.md).

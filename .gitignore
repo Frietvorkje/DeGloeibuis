@@ -19,3 +19,6 @@ dist/
 .idea/
 Thumbs.db
 desktop.ini
+.venv-linux/
+.runtime/
+__claudetemp__/

@@ -41,8 +41,8 @@ SYMBOL = "Segoe UI Symbol"
 SKULL = "☠"
 
 # ---- texts ----
-WINDOW_TITLE = "Etherpiraat ☠ Achterhoekse piratenontvanger"
-BRAND = "ETHERPIRAAT"
+WINDOW_TITLE = "De Gloeibuis ☠ Achterhoekse piratenontvanger"
+BRAND = "DE GLOEIBUIS"
 BRAND_SUB = "Achterhoek  ·  Altied in de lucht  ·  Model GZ-1"
 
 # Shown on the card while you're between stations (light Achterhoeks dialect).

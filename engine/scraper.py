@@ -15,7 +15,7 @@ from .stations import Snapshot, Station, parse_frequency
 SOURCE = "Geheimezender"
 BASE_URL = "https://geheimezender.com/"
 STREAMS_URL = urljoin(BASE_URL, "?page=desktop_streams")
-USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Etherpiraat/1.0"
+USER_AGENT = "Mozilla/5.0 DeGloeibuis/1.1"
 PLAYLIST_SUFFIXES = (".pls", ".m3u", ".m3u8", ".asx")
 
 
@@ -83,7 +83,7 @@ def _parse_box(box) -> Station | None:
     return Station(
         stream_id=stream_id,
         label=label,
-        regio=box.get("data-regio", "").strip(),
+        region=box.get("data-regio", "").strip(),
         name=name or label,
         frequency_text=frequency_text,
         khz=parse_frequency(frequency_text),

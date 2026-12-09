@@ -31,7 +31,7 @@ def _mix(c1, c2, t):
 
 
 def ensure_artwork_png(path: str | None = None) -> str:
-    path = path or os.path.join(tempfile.gettempdir(), "etherpiraat_hoes_v1.png")
+    path = path or os.path.join(tempfile.gettempdir(), "gloeibuis_hoes_v1.png")
     if os.path.isfile(path) and os.path.getsize(path) > 500:
         return path
 
@@ -130,7 +130,7 @@ def write_icon_ico(path: str) -> str:
 
 
 def ensure_icon_ico(path: str | None = None) -> str:
-    path = path or os.path.join(tempfile.gettempdir(), "etherpiraat_icoon_v1.ico")
+    path = path or os.path.join(tempfile.gettempdir(), "gloeibuis_icoon_v1.ico")
     if os.path.isfile(path) and os.path.getsize(path) > 500:
         return path
     return write_icon_ico(path)
