@@ -60,3 +60,22 @@ POWER_OFF_TITLE = "Radio steet uut"
 POWER_OFF_LINES = ("Druk op FM, MG of KG um an te zetten.", "", "")
 
 STATIC_LEVEL = 0.40   # static volume relative to the volume knob
+
+# Short codes for the dial when a name doesn't fit. Provinces use the usual codes;
+# for the 'streken' there is no official list, so these are our own.
+STREEK_CODES = {
+    # provinces
+    "drenthe": "DR", "flevoland": "FL", "friesland": "FR", "fryslan": "FR", "fryslân": "FR",
+    "gelderland": "GE", "groningen": "GR", "limburg": "LI", "noord-brabant": "NB",
+    "brabant": "NB", "noord-holland": "NH", "overijssel": "OV", "utrecht": "UT",
+    "zeeland": "ZE", "zuid-holland": "ZH",
+    # streken
+    "achterhoek": "AH", "twente": "TW", "salland": "SL", "ijsselland": "IJ",
+    "veluwe": "VL", "liemers": "LM", "betuwe": "BT", "rivierenland": "RL",
+    "kop van overijssel": "KvO", "vechtdal": "VD", "noordoostpolder": "NOP",
+    "westerkwartier": "WK", "oldambt": "OA", "ommelanden": "OM", "westerwolde": "WW",
+    "stellingwerven": "SW", "west-friesland": "WF", "westfriesland": "WF",
+    "het gooi": "GO", "gooi": "GO", "kempen": "KP", "peel": "PL", "de peel": "PL",
+    "zeeuws-vlaanderen": "ZV", "hoeksche waard": "HW", "alblasserwaard": "AW",
+}
+

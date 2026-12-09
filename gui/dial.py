@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import math
+import tkinter.font as tkfont
+
+from engine.stations import is_known
 
 from . import theme as T
 from .canvas import ScaledCanvas, blend
@@ -12,7 +15,7 @@ SCALE_X0, SCALE_X1 = 424, 890
 BASELINE_Y = 238
 LOGGING_Y = 284
 MARKER_Y = 206
-LABEL_LANES = (172, 189)
+LABEL_LANES = (165, 179, 193)   # three rows of station labels above the dots
 
 
 class Dial:
@@ -85,21 +88,43 @@ class Dial:
                 c.text(x, LOGGING_Y + 12, text=str(i // 10), font=c.font(T.SERIF, 10),
                        fill=faint, tags="dial")
 
-        # station markers: like the city names printed on old dials, but with the region
-        lane_end = [-1e9] * len(LABEL_LANES)
+        # station markers, with place names like the city names printed on old dials
         label_font = c.font(T.SERIF, 10, "italic")
+        measure = tkfont.Font(root=c, font=label_font).measure
+        for station in stations:
+            c.circle(self._x_for(band, station.khz), MARKER_Y, 3.5,
+                     fill=T.MARKER if power else faint, outline="", tags="dial")
+        for x, y, text in self._place_labels(band, stations, lambda s: measure(s) / c.k):
+            c.text(x, y, text=text, font=label_font, fill=faint, tags="dial")
+        c.tag_raise("needle")
+
+    def _place_labels(self, band, stations, width_of) -> list[tuple[float, float, str]]:
+        """Give every station a label in one of the lanes above its dot.
+
+        Tries, in order: the place (city/village), the streek name, then its short code.
+        Left to right, each label takes the first lane where it fits next to its neighbours;
+        it may slide a little to the right of its dot to make room.
+        """
+        gx0, _, gx1, _ = GLASS
+        gap, max_shift = 8, 14
+        lane_end = [-1e9] * len(LABEL_LANES)
+        placed = []
         for station in stations:
             x = self._x_for(band, station.khz)
-            c.circle(x, MARKER_Y, 3.5, fill=T.MARKER if power else faint, outline="", tags="dial")
-            label = station.regio or station.location or station.name
-            half = len(label) * 3.2 + 3
-            lx = max(gx0 + half + 4, min(gx1 - half - 4, x))
-            for lane, y in enumerate(LABEL_LANES):
-                if lx - half > lane_end[lane]:
-                    c.text(lx, y, text=label, font=label_font, fill=faint, tags="dial")
-                    lane_end[lane] = lx + half
+            done = False
+            for text in label_options(station):
+                half = width_of(text) / 2
+                want = max(gx0 + half + 6, min(gx1 - half - 6, x))
+                for lane, end in enumerate(lane_end):
+                    lx = max(want, end + gap + half)
+                    if lx - want <= max_shift and lx + half <= gx1 - 6:
+                        placed.append((lx, LABEL_LANES[lane], text))
+                        lane_end[lane] = lx + half
+                        done = True
+                        break
+                if done:
                     break
-        c.tag_raise("needle")
+        return placed
 
     def set_needle(self, fraction: float, power: bool) -> None:
         c = self.c
@@ -111,3 +136,23 @@ class Dial:
                width=3, tags="needle")
         c.line(x, top, x, gy1 - 6, fill=T.NEEDLE if power else "#5e2520", width=3, tags="needle")
         c.rect(x - 4, top - 4, x + 4, top + 3, fill="#7a120d", outline="", tags="needle")
+
+
+def streek_code(name: str) -> str:
+    key = name.strip().lower()
+    if key in T.STREEK_CODES:
+        return T.STREEK_CODES[key]
+    letters = [p[0] for p in key.replace("-", " ").split() if p]
+    return ("".join(letters) if len(letters) > 1 else key[:2]).upper()
+
+
+def label_options(station) -> list[str]:
+    """Labels to try for a station, longest/most precise first."""
+    options = []
+    if is_known(station.location):
+        options.append(station.location)
+    if station.regio:
+        options += [station.regio, streek_code(station.regio)]
+    elif is_known(station.location):
+        options.append(station.location[:3] + ".")   # no streek known: shortened place name
+    return options or [station.name[:3] + "."]
