@@ -1,0 +1,11 @@
+requests
+beautifulsoup4
+python-vlc   # also needs VLC itself installed (same 32/64-bit as Python)
+
+# Windows media controls (lock screen overlay + media keys)
+winrt-runtime; sys_platform == "win32"
+winrt-Windows.Foundation; sys_platform == "win32"
+winrt-Windows.Media; sys_platform == "win32"
+winrt-Windows.Media.Playback; sys_platform == "win32"
+winrt-Windows.Storage; sys_platform == "win32"
+winrt-Windows.Storage.Streams; sys_platform == "win32"

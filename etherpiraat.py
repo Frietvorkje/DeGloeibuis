@@ -1,0 +1,30 @@
+"""Etherpiraat - an old-fashioned radio for the pirate streams on geheimezender.com and piraten.fm.
+
+Turn the knob or drag the red needle across the dial to find stations.
+The station list refreshes in the background every minute.
+
+    python etherpiraat.py
+
+Copyright (C) 2026 Frietvorkje - licensed under the GNU GPL v3 (see LICENSE).
+"""
+__version__ = "1.0.0"
+
+from engine import (AudioEngine, GeheimezenderScraper, MediaControls, PiratenFmScraper,
+                    PlaylistResolver, StationCatalog, StationMonitor, Tuner, ensure_artwork_png,
+                    ensure_icon_ico, ensure_static_wav)
+from gui import RadioApp
+
+REFRESH_SECONDS = 60
+
+
+def main() -> None:
+    tuner = Tuner(band_key="FM")
+    catalog = StationCatalog(GeheimezenderScraper(), PiratenFmScraper())
+    monitor = StationMonitor(catalog, interval=REFRESH_SECONDS)
+    audio = AudioEngine(PlaylistResolver(), static_wav=ensure_static_wav())
+    media = MediaControls(artwork_path=ensure_artwork_png())   # lock screen / media keys
+    RadioApp(tuner, monitor, audio, media, icon=ensure_icon_ico()).run()
+
+
+if __name__ == "__main__":
+    main()

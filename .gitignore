@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Build output: the exe goes into GitHub Releases, not into the repo
+program/
+build/
+dist/
+*.spec
+
+# Local backups / archives
+.backup/
+*.zip
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
