@@ -1,5 +1,6 @@
 requests
 beautifulsoup4
+shazamio   # the ♪ key: which song is playing (Shazam, unofficial, no key needed)
 
 # Windows: sound (built-in media player) and media controls (lock screen + media keys)
 winrt-runtime; sys_platform == "win32"

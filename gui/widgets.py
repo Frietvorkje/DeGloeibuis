@@ -58,8 +58,9 @@ class PianoKeys:
     """A row of ivory push keys. Some latch (band keys), some spring back (seek)."""
 
     def __init__(self, c: ScaledCanvas, x0: float, y0: float, key_w: float, key_h: float,
-                 gap: float, labels: tuple[str, ...]) -> None:
+                 gap: float, labels: tuple[str, ...], font_px: float = 12) -> None:
         self.c = c
+        self.font_px = font_px
         n = len(labels)
         x1 = x0 + n * key_w + (n - 1) * gap
         c.rounded(x0 - 8, y0 - 8, x1 + 8, y0 + key_h + 10, 6, fill="#120803", outline="#000000")
@@ -81,8 +82,10 @@ class PianoKeys:
                fill=T.IVORY_PRESSED if key["pressed"] else T.IVORY, outline="", tags=key["tag"])
         if not key["pressed"]:
             c.line(x0 + 2, y0 + 2, x1 - 2, y0 + 2, fill="#fff8e6", tags=key["tag"])
+        symbol = len(key["label"]) == 1   # a lone symbol like ♪ gets a bigger font
+        font = c.font(T.SYMBOL, 22) if symbol else c.font(T.SERIF, self.font_px, "bold")
         c.text((x0 + x1) / 2, (y0 + down + face_bottom) / 2, text=key["label"],
-               font=c.font(T.SERIF, 12, "bold"), fill=T.INK, tags=key["tag"])
+               font=font, fill=T.INK, tags=key["tag"])
 
     def key_at(self, x: float, y: float) -> int | None:
         for i, key in enumerate(self.keys):

@@ -7,6 +7,7 @@ import time
 import tkinter as tk
 from tkinter import messagebox
 
+from engine.recognizer import Target
 from engine.stations import is_known
 
 from . import theme as T
@@ -18,10 +19,11 @@ from .dial import Dial
 from .widgets import Knob, Lamp, MagicEye, PianoKeys
 
 BASE_W, BASE_H = 980, 640
-KEY_LABELS = ("UIT", "FM", "MG", "KG", "◀ ZOEK", "ZOEK ▶", "WISSEL")
-KEY_OFF, KEY_SEEK_DOWN, KEY_SEEK_UP, KEY_SWITCH = 0, 4, 5, 6
+KEY_LABELS = ("UIT", "FM", "MG", "KG", "◀ ZOEK", "ZOEK ▶", "WISSEL", "♪")
+KEY_OFF, KEY_SEEK_DOWN, KEY_SEEK_UP, KEY_SWITCH, KEY_MUSIC = 0, 4, 5, 6, 7
 BAND_KEY = {"FM": 1, "MG": 2, "KG": 3}
-LATCHING = {KEY_OFF, *BAND_KEY.values()}
+LATCHING = {KEY_OFF, *BAND_KEY.values(), KEY_MUSIC}
+SONG_KEEP_SECONDS = 75     # a missed recognition doesn't wipe a song found this recently
 STEPS_PER_TURN = 25        # one full turn of the tuning knob = 25 band steps (2.5 MHz on FM)
 TUNE_DELAY_MS = 300        # needle must rest on a station this long before we connect
 POLL_MS = 120
@@ -41,9 +43,11 @@ def _enable_dpi_awareness() -> None:
 
 
 class RadioApp:
-    def __init__(self, tuner, monitor, audio, media=None, icon: str | None = None) -> None:
+    def __init__(self, tuner, monitor, audio, media=None, icon: str | None = None,
+                 recognizer=None) -> None:
         self.tuner, self.monitor, self.audio = tuner, monitor, audio
         self.media = media   # optional Windows media controls (lock screen + media keys)
+        self.recognizer = recognizer   # optional: which song is playing (the ♪ key)
 
         _enable_dpi_awareness()
         self.root = tk.Tk()
@@ -77,6 +81,10 @@ class RadioApp:
         self._last_audio_status = None
         self._move_offset = (0, 0)
         self._closed = False
+        self.music_on = False            # ♪ key: recognise the songs on the station
+        self.song = None                 # (station key, Song, time found) of the last hit
+        self.song_state = ""             # "listening" / "song" / "unknown" for the current station
+        self._song_station = None        # station song_state belongs to
 
         draw_cabinet(self.c)
         self.btn_minimize = chrome.WindowButton(self.c, 872, 62, "–", T.BRASS_LIGHT, T.INK)
@@ -86,7 +94,7 @@ class RadioApp:
         self.card = StationCard(self.c)
         self.volume_knob = Knob(self.c, 128, 510, 46, "VOLUME", marks=tuple(-135 + 27 * i for i in range(11)))
         self.tune_knob = Knob(self.c, 856, 510, 52, "AFSTEMMING")
-        self.keys = PianoKeys(self.c, 232, 474, 60, 66, 5, KEY_LABELS)
+        self.keys = PianoKeys(self.c, 232, 474, 53, 66, 4, KEY_LABELS, font_px=10.5)
         self.power_lamp = Lamp(self.c, 714, 488, 8, "AAN")
         self.net_lamp = Lamp(self.c, 714, 524, 8, "LIJST")
         self.status = self.c.text(457, 572, text="", font=self.c.font(T.SERIF, 12, "italic"),
@@ -130,6 +138,8 @@ class RadioApp:
         self._cancel_tune()
         self.monitor.stop()
         self.audio.shutdown()
+        if self.recognizer:
+            self.recognizer.shutdown()
         if self.media:
             self.media.close()
         self.root.destroy()
@@ -154,6 +164,7 @@ class RadioApp:
         for key, band in (("f", "FM"), ("m", "MG"), ("k", "KG")):
             r.bind(f"<KeyPress-{key}>", lambda e, b=band: self._select_band(b))
         r.bind("<KeyPress-u>", lambda e: self._set_power(False))
+        r.bind("<KeyPress-h>", lambda e: self._toggle_music())   # h = herkennen
         r.bind("<Alt-F4>", lambda e: self.close())
 
     def _on_press(self, event) -> None:
@@ -238,6 +249,8 @@ class RadioApp:
     def _press_key(self, index: int) -> None:
         if index == KEY_OFF:
             self._set_power(False)
+        elif index == KEY_MUSIC:
+            self._toggle_music()
         elif index in BAND_KEY.values():
             self._select_band(KEY_LABELS[index])
         else:   # spring-loaded keys: press briefly, then do the thing
@@ -401,6 +414,8 @@ class RadioApp:
 
     def _sync_keys(self) -> None:
         pressed = {BAND_KEY[self.tuner.band.key]} if self.power else {KEY_OFF}
+        if self.music_on:
+            pressed.add(KEY_MUSIC)
         self.keys.latch(pressed, LATCHING)
 
     def _show_card(self) -> None:
@@ -445,7 +460,7 @@ class RadioApp:
         self.card.show(station.name, [
             first,
             f"☎ {station.phone or 'onbekend'}  ·  {station.listeners} luisteraars",
-            source,
+            self._song_line(station) or source,
         ], stamp=stamp, stamp_color=color, counter=counter)
 
     def _update_status(self) -> None:
@@ -499,6 +514,7 @@ class RadioApp:
         if self.media:
             for button in self.media.poll():
                 self._on_media_button(button)
+        self._poll_recognizer()
 
         audio_status = self.audio.status()
         if audio_status != self._last_audio_status:
@@ -527,6 +543,10 @@ class RadioApp:
         station = self.current
         if not self.power and self.media.shown:
             title, artist, album = self.media.shown[:3]   # keep showing what was last on
+        elif station is not None and self._current_song():
+            song = self._current_song()
+            title, artist = song.title, song.artist
+            album = f"{station.name}  ·  {station.frequency_text}"
         elif station is not None:
             place = [p for p in (station.region, station.location) if is_known(p)]
             title = station.name
@@ -537,3 +557,64 @@ class RadioApp:
             artist = f"{band.format(self.tuner.snapped)}  ·  zoeken…"
             album = "De Gloeibuis"
         self.media.show(title, artist, album, playing=self.power)
+
+    # ------------------------------------------------------------------ song recognition (♪)
+    def _toggle_music(self) -> None:
+        self.music_on = not self.music_on
+        if self.music_on and not (self.recognizer and self.recognizer.available):
+            self.music_on = False
+            detail = self.recognizer.error if self.recognizer else "niet meegeleverd"
+            messagebox.showinfo("Muziekherkenning",
+                                "De muziekherkenning werkt niet op deze computer.\n\n"
+                                "Installeer de pakketten uit requirements.txt (shazamio).\n\n"
+                                f"Details: {detail}")
+        if not self.music_on:
+            self.song, self.song_state = None, ""
+        self._sync_keys()
+        self._poll_recognizer()
+        self._show_card()
+
+    def _poll_recognizer(self) -> None:
+        """Tell the recognizer what to listen to, and pick up what it heard."""
+        if not self.recognizer or not self.recognizer.available:
+            return
+        station = self.current
+        listen = self.music_on and self.power and station is not None and self._is_live()
+        self.recognizer.follow(Target(station.stream_id, station.url, station.kbps)
+                               if listen else None)
+        changed = False
+        key_now = station.stream_id if station else None
+        if key_now != self._song_station:   # another station: start with a clean slate
+            self._song_station, self.song_state, changed = key_now, "", True
+        for event in self.recognizer.poll():
+            kind, key = event[0], event[1]
+            if station is None or key != station.stream_id:
+                continue   # an answer about a station we already left
+            if kind == "song":
+                self.song = (key, event[2], time.monotonic())
+            self.song_state = kind
+            changed = True
+        if changed:
+            self._show_card()
+
+    def _current_song(self):
+        """The song on the current station, if it was recognised not too long ago."""
+        if not self.music_on or self.song is None or self.current is None:
+            return None
+        key, song, found = self.song
+        if key != self.current.stream_id:
+            return None
+        if self.song_state == "song" or time.monotonic() - found < SONG_KEEP_SECONDS:
+            return song
+        return None
+
+    def _song_line(self, station) -> str:
+        """Third card line while ♪ is on (otherwise the card shows where the sound comes from)."""
+        if not self.music_on:
+            return ""
+        song = self._current_song()
+        if song:
+            return f"♪ {song.artist} – {song.title}" if song.artist else f"♪ {song.title}"
+        if self.song_state == "unknown":
+            return "♪ Nie herkend… ik luuster wieter"
+        return "♪ Effen luustern wat dit is…"

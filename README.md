@@ -21,6 +21,10 @@ ze op hun eigen frequentie op de afstemschaal. Tussen de zenders hoor je ruis, n
 - 🔎 **ZOEK ◀ ▶**: de naald zoekt door de ruis naar de vorige of volgende zender.
 - 🟢 **Afstemoog**: het groene 'magische oog' sluit zich als je goed op een zender zit.
 - 🗂 **Zenderkaartje** met de naam, frequentie, regio, het verzoeknummer en het aantal luisteraars.
+- 🎵 **Welk nummer is dit?** Zet de ♪-toets aan en de radio luistert mee: artiest en titel komen
+  op het zenderkaartje en op het vergrendelscherm. Herkenning via Shazam (gratis, maar onofficieel:
+  er gaan korte geluidsfragmentjes van de zender naar Shazam). Onbekende of zelfgemaakte nummers
+  blijven soms onherkend.
 - 🔀 **Twee bronnen in één**: staat een zender op allebei de sites, dan krijg je hem één keer,
   van Geheimezender, tenzij Piraten.FM duidelijk betere geluidskwaliteit heeft.
 - 🔒 **Windows-mediabediening**: pauze, vorige en volgende vanaf het vergrendelscherm,
@@ -66,6 +70,7 @@ De mediabediening op het vergrendelscherm is (nog) alleen voor Windows.
 | Golfband | FM / MG / KG | F / M / K |
 | Aan / uit | UIT, of een golfband om aan te zetten | U |
 | Meerdere zenders op één frequentie | WISSEL | spatiebalk |
+| Muziekherkenning aan / uit | ♪ | H |
 | Venster verplaatsen | het hout vastpakken en slepen | |
 
 ## Zelf draaien vanaf de broncode (Windows)
@@ -95,6 +100,8 @@ engine/             alles zonder scherm
   audio.py            geluid (zender + ruis), in een eigen thread
   audio_players.py    de spelers zelf: Windows-mediaspeler of GStreamer (Linux)
   media_controls.py   Windows-mediabediening (vergrendelscherm, mediatoetsen)
+  recognizer.py       welk nummer speelt er? (♪-toets, via Shazam)
+  places.py           streek opzoeken bij een plaatsnaam
   noise.py, artwork.py  ruis, hoesje en icoon, gemaakt in code
 gui/                de radio zelf (tkinter-canvas)
 ```
