@@ -21,10 +21,21 @@ ze op hun eigen frequentie op de afstemschaal. Tussen de zenders hoor je ruis, n
 - 🔎 **ZOEK ◀ ▶**: de naald zoekt door de ruis naar de vorige of volgende zender.
 - 🟢 **Afstemoog**: het groene 'magische oog' sluit zich als je goed op een zender zit.
 - 🗂 **Zenderkaartje** met de naam, frequentie, regio, het verzoeknummer en het aantal luisteraars.
+  Past een naam niet, dan schuift hij langzaam voorbij, zoals op een autoradio.
+- ⭐ **Favorieten 1 t/m 5**: houd een knopje vast om de zender op te slaan, klik om terug te
+  springen (de naald zoekt er door de ruis naartoe), rechtsklik om te vervangen of te wissen. Verhuist een zender naar een andere frequentie,
+  dan vindt het knopje hem toch. De radio onthoudt ook waar je was: band, zender en volume.
 - 🎵 **Welk nummer is dit?** Zet de ♪-toets aan en de radio luistert mee: artiest en titel komen
   op het zenderkaartje en op het vergrendelscherm. Herkenning via Shazam (gratis, maar onofficieel:
   er gaan korte geluidsfragmentjes van de zender naar Shazam). Onbekende of zelfgemaakte nummers
-  blijven soms onherkend.
+  blijven soms onherkend. Klik op het nummer om het te kopiëren of op te zoeken op YouTube of
+  Spotify.
+- 📒 **Logboek** (toets L): elk herkend nummer van de afgelopen 24 uur, met tijd en zender, in een
+  ouderwets spiraalschrift. Zo vind je dat ene nummer van gisteravond terug. Dubbelklik voor YouTube,
+  rechtsklik voor meer.
+
+  <img src="docs/logboek.png" alt="Het logboek" width="460">
+
 - 🔀 **Twee bronnen in één**: staat een zender op allebei de sites, dan krijg je hem één keer,
   van Geheimezender, tenzij Piraten.FM duidelijk betere geluidskwaliteit heeft.
 - 🔒 **Windows-mediabediening**: pauze, vorige en volgende vanaf het vergrendelscherm,
@@ -71,6 +82,11 @@ De mediabediening op het vergrendelscherm is (nog) alleen voor Windows.
 | Aan / uit | UIT, of een golfband om aan te zetten | U |
 | Meerdere zenders op één frequentie | WISSEL | spatiebalk |
 | Muziekherkenning aan / uit | ♪ | H |
+| Herkend nummer kopiëren / opzoeken | klik op de ♪-regel op het kaartje | |
+| Logboek met herkende nummers | via de ♪-regel | L |
+| Favoriet afstemmen | knopje 1 t/m 5 | 1 t/m 5 |
+| Favoriet opslaan | knopje 1 t/m 5 vasthouden | Ctrl + 1 t/m 5 |
+| Favoriet vervangen / wissen | rechtsklik op het knopje | |
 | Venster verplaatsen | het hout vastpakken en slepen | |
 
 ## Zelf draaien vanaf de broncode (Windows)
@@ -102,6 +118,10 @@ engine/             alles zonder scherm
   media_controls.py   Windows-mediabediening (vergrendelscherm, mediatoetsen)
   recognizer.py       welk nummer speelt er? (♪-toets, via Shazam)
   places.py           streek opzoeken bij een plaatsnaam
+  presets.py          de favorietenknopjes 1 t/m 5
+  songlog.py          het logboek met herkende nummers
+  userdata.py         waar favorieten, logboek en de laatste zender staan
+                      (%LOCALAPPDATA%\DeGloeibuis of ~/.local/share/gloeibuis)
   noise.py, artwork.py  ruis, hoesje en icoon, gemaakt in code
 gui/                de radio zelf (tkinter-canvas)
 ```

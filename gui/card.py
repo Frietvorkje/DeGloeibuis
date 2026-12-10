@@ -1,12 +1,13 @@
 """The typed index card taped onto the radio that tells you what you're listening to."""
 from __future__ import annotations
 
+import math
 import tkinter.font as tkfont
 
 from . import theme as T
 from .canvas import ScaledCanvas
 
-CARD = (480, 334, 930, 440)
+CARD = (480, 330, 930, 436)
 
 SCROLL_FRAME_MS = 30      # about 33 frames a second
 SCROLL_SPEED = 32.0       # base pixels per second: calm enough to read along
@@ -26,7 +27,7 @@ class ScrollingText:
 
     def __init__(self, c: ScaledCanvas, x: float, y: float, band: tuple[float, float],
                  edges: tuple[float, float], font: tuple) -> None:
-        self.c, self.x, self.y = c, x, y
+        self.c, self.base_x, self.x, self.y = c, x, x, y
         self.char_w = tkfont.Font(font=font).measure("M") / c.k    # all letters this wide
         # Room for the spot plus one half-shown letter, without leaving the card.
         self.max_chars = int((edges[1] - x) / self.char_w) - 1
@@ -35,14 +36,22 @@ class ScrollingText:
         self.mask_left = c.rect(edges[0], top, x - 0.5, bottom, fill=T.PAPER, outline="")
         self.mask_right = c.rect(edges[1], top, edges[1], bottom, fill=T.PAPER, outline="")
         self.edges, self.band = edges, band
-        self.text, self.limit = "", 0
+        self.text, self.limit, self.indent = "", 0, 0.0
         self.loop, self.offset, self.wait_ms = "", 0.0, 0
 
-    def set(self, text: str, limit: int) -> None:
-        """Show `text` in a spot `limit` characters wide (scrolling if it doesn't fit)."""
-        if (text, limit) == (self.text, self.limit):
+    def set(self, text: str, limit: int, indent: float = 0.0) -> None:
+        """Show `text` in a spot `limit` characters wide (scrolling if it doesn't fit).
+
+        `indent` moves the start to the right (and the spot shrinks to match), to make
+        room for something in front of the text.
+        """
+        lost = math.ceil(indent / self.char_w)
+        limit = min(limit, self.max_chars) - lost
+        if (text, limit, indent) == (self.text, self.limit, self.indent):
             return
-        self.text, self.limit = text, min(limit, self.max_chars)
+        self.text, self.limit, self.indent = text, limit, indent
+        self.x = self.base_x + indent
+        self.c.coords(self.mask_left, *self.c._xy((self.edges[0], self.band[0], self.x - 0.5, self.band[1])))
         right = self.x + self.limit * self.char_w
         self.c.coords(self.mask_right, *self.c._xy((right, self.band[0], self.edges[1], self.band[1])))
         self.loop = text + SCROLL_GAP + text if self.scrolls else text
@@ -90,6 +99,7 @@ class StationCard:
                                    c.font(T.TYPEWRITER, 20, "bold"))
         self.lines = [ScrollingText(c, x0 + 16, y, (y - 9, y + 9), edges, c.font(T.TYPEWRITER, 13))
                       for y in (y0 + 47, y0 + 67, y0 + 87)]
+        self._make_song_button(x0 + 21, y0 + 87)
         for tx in (x0 - 8, x1 - 30):                                       # sticky tape, over the strips
             c.polygon(tx, y0 - 6, tx + 36, y0 - 10, tx + 40, y0 + 8, tx + 4, y0 + 12,
                       fill="#e6dca6", outline="#cfc48b")
@@ -99,14 +109,60 @@ class StationCard:
                               fill="#6b5a40")
         c.after(SCROLL_FRAME_MS, self._tick)
 
+    def _make_song_button(self, cx: float, cy: float) -> None:
+        """A small raised ivory key in front of the song line: ♪ for a song, ? while listening."""
+        c, w, h = self.c, 12, 8.5
+        self.song_center = (cx, cy)
+        self.song_button = [
+            c.rounded(cx - w + 1.5, cy - h + 2, cx + w + 1.5, cy + h + 2, 4, fill="#b9a77c", outline=""),
+            c.rounded(cx - w, cy - h, cx + w, cy + h, 4, fill=T.IVORY, outline="#8f7a4f"),
+            c.line(cx - w + 3, cy - h + 1.5, cx + w - 3, cy - h + 1.5, fill="#fffaf0"),
+            c.text(cx, cy, text="♪", font=c.font(T.SYMBOL, 13, "bold"), fill=T.INK),
+        ]
+        self.song_glyph = self.song_button[-1]
+        self.song_face = self.song_button[1]
+        self.song_shown = None
+        self._set_song_button("")
+
+    def _set_song_button(self, glyph: str) -> None:
+        if glyph != self.song_shown:
+            self.song_shown = glyph
+            for item in self.song_button:
+                self.c.itemconfigure(item, state="normal" if glyph else "hidden")
+            if glyph:
+                font = (self.c.font(T.SYMBOL, 13, "bold") if glyph == "♪"
+                        else self.c.font(T.SERIF, 12, "bold"))
+                self.c.itemconfigure(self.song_glyph, text=glyph, font=font)
+
+    def set_song_hover(self, on: bool) -> None:
+        self.c.itemconfigure(self.song_face, fill="#fff6dc" if on else T.IVORY)
+
+    def on_song_button(self, x: float, y: float) -> bool:
+        cx, cy = self.song_center
+        return bool(self.song_shown) and abs(x - cx) <= 14 and abs(y - cy) <= 10
+
     def show(self, title: str, lines, stamp: str = "", stamp_color: str = T.STAMP_RED,
-             counter: str = "") -> None:
+             counter: str = "", song_key: str = "") -> None:
+        """`song_key`: put a clickable key with this glyph (♪ or ?) in front of the third line."""
         c = self.c
         self.title.set(title, 24 if stamp else 36)
-        for scroller, text in zip(self.lines, list(lines) + ["", "", ""]):
-            scroller.set(text, 54)
+        lines = (list(lines) + ["", "", ""])[:3]
+        self.lines[0].set(lines[0], 54)
+        self.lines[1].set(lines[1], 54)
+        self.lines[2].set(lines[2], 54, indent=22 if song_key else 0)
+        self._set_song_button(song_key)
         c.itemconfigure(self.stamp, text=stamp, fill=stamp_color)
         c.itemconfigure(self.counter, text=counter)
+
+    def line_at(self, x: float, y: float) -> int | None:
+        """Which of the three typed lines (0-2) is under the point, if any."""
+        x0, _y0, x1, _y1 = CARD
+        if not x0 <= x <= x1:
+            return None
+        for i, scroller in enumerate(self.lines):
+            if scroller.band[0] <= y <= scroller.band[1]:
+                return i
+        return None
 
     def _tick(self) -> None:
         for scroller in (self.title, *self.lines):

@@ -143,3 +143,68 @@ class Lamp:
             self.color = color
             self.c.itemconfigure(self.bulb, fill=color)
             self.c.itemconfigure(self.shine, fill=blend(color, "#ffffff", .55))
+
+
+class PresetButtons:
+    """Small bakelite push buttons 1-5 in a brass ring: click to jump to a station, hold to store.
+
+    The number is faint while a button is empty, ivory once a station is stored under it,
+    and glows like the pilot lamp while you're listening to that station.
+    """
+
+    def __init__(self, c: ScaledCanvas, x0: float, y: float, count: int, spacing: float,
+                 r: float, label: str) -> None:
+        self.c, self.r = c, r
+        self.centers = [(x0 + i * spacing, y) for i in range(count)]
+        self.state = [None] * count
+        self.tags = [f"preset{next(_ids)}" for _ in range(count)]
+        for cx, cy in self.centers:
+            c.circle(cx + 1.5, cy + 2.5, r + 2.5, fill="#120803", outline="")    # shadow
+            # Brass ring: dark at the outer edge, shading up to light where it meets the button.
+            # Brass ring, lit from above: brass at the top, falling into shadow at the bottom.
+            # Each layer is a bit smaller and nudged up, so the dark only shows underneath.
+            outer, steps = r + 2.5, 9
+            for i in range(steps):
+                t = i / (steps - 1)
+                shrink = t * 2.8
+                c.circle(cx, cy - shrink / 2, outer - shrink / 2,
+                         fill=blend("#0d0802", T.BRASS, t ** 1.1), outline="")
+            c.arc(cx - outer + 1, cy - outer + 1, cx + outer - 1, cy + outer - 1, start=50,
+                  extent=80, style="arc", outline=T.BRASS_LIGHT, width=1.2)          # top shine
+        lx = self.centers[-1][0] + r + 10
+        c.text(lx, y, text=label, anchor="w", font=c.font(T.SERIF, 9, "bold"), fill=T.BRASS_LIGHT)
+        for slot in range(1, count + 1):
+            self.set(slot, saved=False, active=False, pressed=False)
+
+    def set(self, slot: int, saved: bool, active: bool, pressed: bool) -> None:
+        state = (saved, active, pressed)
+        if self.state[slot - 1] == state:
+            return
+        self.state[slot - 1] = state
+        c, tag, r = self.c, self.tags[slot - 1], self.r
+        cx, cy = self.centers[slot - 1]
+        c.delete(tag)
+        down = 1.2 if pressed else 0.0
+        cy += down
+        # Bakelite dome: dark rim fading into a lighter top-left, so it looks rounded.
+        edge, top = ("#1a0e06", "#2e1a0d") if pressed else ("#2a170b", "#5a3920")
+        steps = 8
+        for i in range(steps):
+            t = i / steps
+            rr = r * (1 - t * 0.75)
+            ox, oy = -t * r * 0.22, -t * r * 0.22 + 0   # the light comes from the top left
+            c.circle(cx + ox, cy + oy, rr, fill=blend(edge, top, t ** 1.4), outline="", tags=tag)
+        if active:
+            c.circle(cx, cy, r * 0.62, fill="#5a2410", outline="", tags=tag)   # warm glow
+            ink = "#ffb15c"
+        else:
+            ink = T.IVORY if saved else "#6a4a30"
+        # Georgia's old-style digits hang low (3, 4 and 5 most): lift them to look centred.
+        lift = 2.5 if slot in (3, 4, 5) else 1.5
+        c.text(cx, cy - lift, text=str(slot), font=c.font(T.SERIF, r * 1.2, "bold"), fill=ink, tags=tag)
+
+    def button_at(self, x: float, y: float) -> int | None:
+        for i, (cx, cy) in enumerate(self.centers):
+            if math.hypot(x - cx, y - cy) <= self.r + 4:
+                return i + 1
+        return None
