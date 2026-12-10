@@ -22,6 +22,7 @@ LABEL_HALF_HEIGHT = 7      # the dotted line stops this far under the middle of 
 LINE_GAP = 1               # a dotted line passing a label stops this far from its text
 LABEL_GAP = 5              # space between two labels in the same row
 CROSSING_COST = 0.5        # a dotted line through another label is fine, but not preferred
+JOIN_COST = 1.5            # sharing a neighbour's streek label beats a cryptic code
 BEAM_WIDTH = 60            # label arrangements kept while placing them left to right
 RIGHT_EDGE_ZONE = 60       # this close to the end of the scale a label may hang left of its line
 
@@ -167,6 +168,16 @@ class Dial:
             nxt = {}
             for score, ends, owners, labels in beam:
                 choices = [(score - 1000, ends, owners, labels)]   # bare: only if nothing fits
+                texts = [t for t, _ in options]
+                for i in range(max(0, len(labels) - 2), len(labels)):
+                    # too crowded for its own name: join a recent label that fits it too
+                    # ('Twente' for a few Twentse dots), if this dot sits right under it
+                    shared = labels[i]
+                    if shared.text in texts and shared.left - 1 <= x <= shared.right + 1:
+                        joined = shared._replace(also=shared.also + (x, *also))
+                        gain = 100 - texts.index(shared.text) - JOIN_COST
+                        choices.append((score + gain, ends, owners,
+                                        labels[:i] + (joined,) + labels[i + 1:]))
                 for rank, (text, w) in enumerate(options):
                     right = (x + LABEL_INDENT, "w", 0.0)
                     left = (x - LABEL_INDENT - w, "e", 0.5)
@@ -214,11 +225,12 @@ class Dial:
 
 def _line_targets(labels: list[Label]) -> dict[float, Label]:
     """Which label each dot's dotted line runs up to. A dot with names stacked above it
-    gets one line to the lowest; dots sharing a label each get a line up to it."""
+    gets one line all the way to the top one (hopping over the text below it); dots
+    sharing a label each get a line up to it."""
     targets: dict[float, Label] = {}
     for label in labels:
         for x in (label.dot_x, *label.also):
-            if x not in targets or label.y > targets[x].y:
+            if x not in targets or label.y < targets[x].y:
                 targets[x] = label
     return targets
 
@@ -276,7 +288,8 @@ def short_place(name: str) -> str:
 def label_options(station) -> list[str]:
     """Labels to try for a station, most precise first, down to a couple of letters."""
     options = []
-    place = station.location if is_known(station.location) else ""
+    # "Beuningen, Overijssel" -> "Beuningen": the province is the streek's job
+    place = station.location.split(",")[0].strip() if is_known(station.location) else ""
     if place:
         options += [place, short_place(place)]
     if station.region:
@@ -294,4 +307,4 @@ def label_options(station) -> list[str]:
 
 def _cut(name: str, letters: int) -> str:
     name = name.strip()
-    return name if len(name) <= letters + 1 else name[:letters].rstrip(" -") + "."
+    return name if len(name) <= letters + 1 else name[:letters].rstrip(" -.") + "."
