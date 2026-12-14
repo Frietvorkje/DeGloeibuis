@@ -20,6 +20,7 @@ from .canvas import ScaledCanvas
 from .card import StationCard
 from .dial import Dial
 from .paper_menu import PaperMenu
+from .scenery import Scenery
 from .songlog_window import SongLogWindow, song_menu
 from .widgets import Knob, Lamp, MagicEye, PianoKeys, PresetButtons
 
@@ -88,6 +89,7 @@ class RadioApp:
         self.fullscreen = False
         self._windowed_at = None           # (x, y) to go back to after full screen
         self.c = None
+        self.scenery = None
 
         self.power = True
         self.volume = 50.0
@@ -102,6 +104,8 @@ class RadioApp:
         self._seek_job = None
         self._drag = None
         self._drag_angle = 0.0
+        self._motion_job = None          # a pending knob/needle update (see _on_motion)
+        self._latest_motion = None
         self._cursor = ""
         self._last_audio_status = None
         self._move_offset = (0, 0)
@@ -127,7 +131,7 @@ class RadioApp:
         self._bind_keys()
         self._refresh_all()
 
-    def _build(self, k: float, background: str = chrome.TRANSPARENT) -> None:
+    def _build(self, k: float, background: str = chrome.TRANSPARENT, scene=None) -> None:
         """Draw the whole radio at scale k (on a fresh canvas when the size changes).
 
         Everything is drawn in base coordinates (980 x 640) times k, so a new size is
@@ -135,9 +139,19 @@ class RadioApp:
         """
         if self.c is not None:
             self.card.stop()
+            if self.scenery:
+                self.scenery.stop()
+                self.scenery = None
             self.c.destroy()
         self.c = c = ScaledCanvas(self.root, BASE_W, BASE_H, k, bg=background)
         c.pack(expand=True)
+        if scene:   # full screen: a landscape around the radio, which stands at (ox, oy)
+            width, height, ox, oy = scene
+            c.configure(width=width, height=height, scrollregion=(-ox, -oy, width - ox, height - oy))
+            c.xview_moveto(0)
+            c.yview_moveto(0)
+            covered = (ox + 40 * k, oy + 64 * k, ox + 940 * k, oy + 554 * k)   # inside the cabinet
+            self.scenery = Scenery(c, ox, oy, width, height, hidden=covered)
         draw_cabinet(c)
         self.btn_minimize = chrome.WindowButton(c, 840, 62, "–", T.BRASS_LIGHT, T.INK)
         self.btn_full = chrome.WindowButton(c, 872, 62, "▢" if not self.fullscreen else "❐",
@@ -289,6 +303,21 @@ class RadioApp:
                                      event.y_root - self.root.winfo_y())
 
     def _on_motion(self, event) -> None:
+        if self._drag in ("dial", "tune", "volume"):
+            # Only the newest mouse position counts: if the mouse moves faster than we can
+            # draw, the needle and knob follow where it is now instead of lagging behind.
+            self._latest_motion = event
+            if self._motion_job is None:
+                self._motion_job = self.root.after_idle(self._apply_motion)
+            return
+        self._handle_motion(event)
+
+    def _apply_motion(self) -> None:
+        self._motion_job = None
+        if self._latest_motion is not None and self._drag in ("dial", "tune", "volume"):
+            self._handle_motion(self._latest_motion)
+
+    def _handle_motion(self, event) -> None:
         x, y = self.c.to_base(event)
         if isinstance(self._drag, tuple) and self._drag[0] == "resize":
             self._preview_resize(event)
@@ -311,6 +340,9 @@ class RadioApp:
                 self._retune()
 
     def _on_release(self, event) -> None:
+        if self._motion_job is not None:   # finish the last bit of a knob or needle drag first
+            self.root.after_cancel(self._motion_job)
+            self._apply_motion()
         drag, self._drag = self._drag, None
         x, y = self.c.to_base(event)
         if isinstance(drag, tuple) and drag[0] == "preset":
@@ -488,8 +520,13 @@ class RadioApp:
     def _retune(self) -> None:
         """Work out what the needle picks up and update sound, eye and card to match."""
         band = self.tuner.band
+        # Paint the needle and the knob one at a time: Tk would otherwise repaint one big
+        # rectangle around both (half the radio, with all the wood grain), which is slow
+        # on a big or full screen.
         self.dial.set_needle(self.tuner.fraction, self.power)
+        self.c.update_idletasks()
         self.tune_knob.set_angle((self.tuner.position - band.lo) / (band.step * STEPS_PER_TURN) * 360)
+        self.c.update_idletasks()
 
         if not self.power:
             self.current, self.strength, self.candidate_count = None, 0.0, 0
@@ -1062,9 +1099,11 @@ class RadioApp:
         self.fullscreen = not self.fullscreen
         if self.fullscreen:
             self._windowed_at = (r.winfo_x(), r.winfo_y())
-            k = min(sw / BASE_W, sh / BASE_H) * 0.97
+            # The radio in the middle, with room around it for the meadow and the mast.
+            k = min(sh * 0.80 / BASE_H, sw * 0.76 / BASE_W)
+            ox, oy = (sw - BASE_W * k) / 2, (sh - BASE_H * k) / 2
             r.configure(bg=T.WALL)
-            self._build(k, background=T.WALL)
+            self._build(k, background=T.WALL, scene=(sw, sh, ox, oy))
             r.geometry(f"{sw}x{sh}+{mx}+{my}")
             self._refresh_all()
             self._flash("Schermvullend  ·  Esc, F11 of dubbelklik op het hout = terug")

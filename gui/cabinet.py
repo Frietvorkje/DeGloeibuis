@@ -49,10 +49,14 @@ def _wood(c: ScaledCanvas, x0, y0, x1, y1, r, rng) -> None:
             tone = blend(T.WOOD_DARK, T.WOOD_LIGHT, 0.15 + 0.7 * flame * rng.uniform(0.55, 1.0))
             amp, phase, freq = rng.uniform(0.3, 1.6), rng.uniform(0, 6.3), rng.uniform(0.006, 0.02)
             pts = []
-            for i in range(15):
-                x = xa + (xb - xa) * i / 14
+            for i in range(17):
+                x = xa + (xb - xa) * i / 16
                 pts += [x, y + amp * math.sin(x * freq + phase)]
-            c.line(*pts, fill=tone, width=rng.choice((1, 1, 2, 2, 3)), smooth=True)
+            width = rng.choice((1, 1, 2, 2, 3))
+            # Four pieces instead of one long line: when a knob or the needle moves, Tk only
+            # has to repaint the few pieces near it, not every grain line across the cabinet.
+            for part in range(4):
+                c.line(*pts[part * 8:part * 8 + 10], fill=tone, width=width, smooth=True)
         y += 2.6
 
 

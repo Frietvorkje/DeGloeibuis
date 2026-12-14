@@ -59,4 +59,5 @@ class ScaledCanvas(tk.Canvas):
         return (family, -max(1, round(px * self.k)), *style)   # negative = pixels
 
     def to_base(self, event) -> tuple[float, float]:
-        return event.x / self.k, event.y / self.k
+        # canvasx/y: in full screen the radio sits somewhere in the middle of a bigger canvas
+        return self.canvasx(event.x) / self.k, self.canvasy(event.y) / self.k

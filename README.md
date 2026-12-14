@@ -89,7 +89,7 @@ De mediabediening op het vergrendelscherm is (nog) alleen voor Windows.
 | Favoriet vervangen / wissen | rechtsklik op het knopje | |
 | Venster verplaatsen | het hout vastpakken en slepen | |
 | Groter / kleiner (50% tot schermvullend) | een rand of hoek van de kast slepen (of het koperen hoekje rechtsonder) | Ctrl + / Ctrl − (Ctrl 0 = normaal), Ctrl + muiswiel |
-| Schermvullend aan / uit | het ▢-knopje, of dubbelklik op het hout | F11 (Esc = terug) |
+| Schermvullend aan / uit (de radio staat dan in een Achterhoeks weiland, met een piratenmast en een boerderij waar stiekem iemand platen draait) | het ▢-knopje, of dubbelklik op het hout | F11 (Esc = terug) |
 
 ## Zelf draaien vanaf de broncode (Windows)
 
