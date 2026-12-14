@@ -66,6 +66,50 @@ def minimize(root: tk.Tk) -> None:
         root.bind("<Map>", restored)
 
 
+class _MonitorInfo(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_ulong), ("rcMonitor", ctypes.c_long * 4),
+                ("rcWork", ctypes.c_long * 4), ("dwFlags", ctypes.c_ulong)]
+
+
+def _monitor_rect(monitor, work: bool) -> tuple[int, int, int, int] | None:
+    info = _MonitorInfo()
+    info.cbSize = ctypes.sizeof(_MonitorInfo)
+    if not monitor or not ctypes.windll.user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
+        return None
+    left, top, right, bottom = info.rcWork if work else info.rcMonitor
+    return left, top, right - left, bottom - top
+
+
+def monitor_of(root: tk.Misc, work: bool = False) -> tuple[int, int, int, int]:
+    """(x, y, width, height) of the monitor the window is on (most of it).
+
+    `work`: leave out the taskbar. Without Windows we only know the whole screen.
+    """
+    if IS_WINDOWS:
+        try:
+            monitor = ctypes.windll.user32.MonitorFromWindow(_hwnd(root), 2)   # 2 = nearest
+            rect = _monitor_rect(monitor, work)
+            if rect:
+                return rect
+        except Exception:
+            pass
+    return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
+
+
+def monitor_at(root: tk.Misc, x: int, y: int, work: bool = True) -> tuple[int, int, int, int]:
+    """(x, y, width, height) of the monitor with the screen point (x, y) on it."""
+    if IS_WINDOWS:
+        try:
+            point = ctypes.c_longlong((y << 32) | (x & 0xFFFFFFFF))   # a POINT, passed by value
+            monitor = ctypes.windll.user32.MonitorFromPoint(point, 2)
+            rect = _monitor_rect(monitor, work)
+            if rect:
+                return rect
+        except Exception:
+            pass
+    return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
+
+
 def center_on_screen(root: tk.Tk, width_px: int, height_px: int) -> None:
     x = max(0, (root.winfo_screenwidth() - width_px) // 2)
     y = max(0, (root.winfo_screenheight() - height_px) // 2 - 20)

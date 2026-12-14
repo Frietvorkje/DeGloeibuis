@@ -4,6 +4,7 @@ from __future__ import annotations
 import tkinter as tk
 
 from . import theme as T
+from . import window_chrome as chrome
 
 HOVER = "#e8d6a2"
 BORDER = "#c9b98f"
@@ -69,8 +70,9 @@ class PaperMenu:
         width, height = w.winfo_reqwidth(), w.winfo_reqheight()
         if above_left:
             x, y = x - width, y - height
-        x = min(x, w.winfo_screenwidth() - width - 4)
-        y = y if y + height < w.winfo_screenheight() - 40 else y - height
+        mx, my, mw, mh = chrome.monitor_at(w, x, y)   # keep it on the monitor it opens on
+        x = max(mx, min(x, mx + mw - width - 4))
+        y = y if y + height < my + mh else max(my, y - height)
         w.geometry(f"+{x}+{y}")
         w.deiconify()
         w.lift()

@@ -36,6 +36,19 @@ SEEK_FRAME_MS = 16
 PRESET_HOLD_MS = 700      # hold a preset button this long to store the station
 STATE_FILE = "laatst.json"   # band, frequency, station and volume from last time
 FLASH_MS = 3000           # how long a short message stays in the status line
+MIN_ZOOM = 0.5            # half the normal size is as small as it gets (still readable)
+ZOOM_STEP = 0.1
+GRIP = (912, 554, 932, 574)   # the brass resize grip in the bottom-right corner of the cabinet
+RIM = (24, 18, 956, 600, 14)  # cabinet edge (x0, y0, x1, y1) and how wide its grabbable rim is
+# Which point of the window stays put while you drag an edge (as fractions of the window).
+EDGE_ANCHOR = {"n": (0, 1), "s": (0, 0), "w": (1, 0), "e": (0, 0),
+               "nw": (1, 1), "ne": (0, 1), "sw": (1, 0), "se": (0, 0)}
+EDGE_CURSOR = ({"n": "size_ns", "s": "size_ns", "w": "size_we", "e": "size_we",
+                "nw": "size_nw_se", "se": "size_nw_se", "ne": "size_ne_sw", "sw": "size_ne_sw"}
+               if sys.platform == "win32" else
+               {"n": "top_side", "s": "bottom_side", "w": "left_side", "e": "right_side",
+                "nw": "top_left_corner", "se": "bottom_right_corner",
+                "ne": "top_right_corner", "sw": "bottom_left_corner"})
 
 
 def _enable_dpi_awareness() -> None:
@@ -70,10 +83,11 @@ class RadioApp:
                 pass
         self.root.configure(bg=chrome.TRANSPARENT)
         self.root.resizable(False, False)
-        self.c = ScaledCanvas(self.root, BASE_W, BASE_H, self._pick_scale(), bg=chrome.TRANSPARENT)
-        self.c.pack()
-        chrome.center_on_screen(self.root, int(self.c["width"]), int(self.c["height"]))
-        chrome.make_borderless(self.root)   # the radio itself is the window
+        self.base_k = self._pick_scale()   # 100%: fits the screen and follows Windows' DPI setting
+        self.zoom = 1.0                    # the user's own size on top of that (Ctrl +/-, grip)
+        self.fullscreen = False
+        self._windowed_at = None           # (x, y) to go back to after full screen
+        self.c = None
 
         self.power = True
         self.volume = 50.0
@@ -103,29 +117,70 @@ class RadioApp:
         self._song_hover = False
         self._resume_at = None             # band + needle position restored at start
         self._flash_until = 0.0          # a short message is in the status line until then
-
-        draw_cabinet(self.c)
-        self.btn_minimize = chrome.WindowButton(self.c, 872, 62, "–", T.BRASS_LIGHT, T.INK)
-        self.btn_close = chrome.WindowButton(self.c, 904, 62, "✕", T.STAMP_RED, "#fff3e0")
-        self.dial = Dial(self.c)
-        self.eye = MagicEye(self.c, 432, 376, 30)
-        self.card = StationCard(self.c)
-        self.preset_buttons = PresetButtons(self.c, 502, 456, PRESET_COUNT, 27, 9, "FAVORIETEN")
-        self.volume_knob = Knob(self.c, 128, 510, 46, "VOLUME", marks=tuple(-135 + 27 * i for i in range(11)))
-        self.tune_knob = Knob(self.c, 856, 510, 52, "AFSTEMMING")
-        self.keys = PianoKeys(self.c, 232, 480, 53, 66, 4, KEY_LABELS, font_px=10.5)
-        self.power_lamp = Lamp(self.c, 714, 494, 8, "AAN")
-        self.net_lamp = Lamp(self.c, 714, 530, 8, "LIJST")
-        self.status = self.c.text(457, 572, text="", font=self.c.font(T.SERIF, 12, "italic"),
-                                  fill=T.BRASS_LIGHT)
+        self._flash_text = ""
 
         self._resume_id = self._load_state()   # station to find again once the list is in
-        self._bind_input()
+        self.zoom = self._clamp_zoom(self.zoom)
+        self._build(self.base_k * self.zoom)
+        chrome.center_on_screen(self.root, int(self.c["width"]), int(self.c["height"]))
+        chrome.make_borderless(self.root)   # the radio itself is the window
+        self._bind_keys()
+        self._refresh_all()
+
+    def _build(self, k: float, background: str = chrome.TRANSPARENT) -> None:
+        """Draw the whole radio at scale k (on a fresh canvas when the size changes).
+
+        Everything is drawn in base coordinates (980 x 640) times k, so a new size is
+        simply a redraw: the ratio stays the same and text stays sharp.
+        """
+        if self.c is not None:
+            self.card.stop()
+            self.c.destroy()
+        self.c = c = ScaledCanvas(self.root, BASE_W, BASE_H, k, bg=background)
+        c.pack(expand=True)
+        draw_cabinet(c)
+        self.btn_minimize = chrome.WindowButton(c, 840, 62, "–", T.BRASS_LIGHT, T.INK)
+        self.btn_full = chrome.WindowButton(c, 872, 62, "▢" if not self.fullscreen else "❐",
+                                            T.BRASS_LIGHT, T.INK)
+        self.btn_close = chrome.WindowButton(c, 904, 62, "✕", T.STAMP_RED, "#fff3e0")
+        self.dial = Dial(c)
+        self.eye = MagicEye(c, 432, 376, 30)
+        self.card = StationCard(c)
+        self.preset_buttons = PresetButtons(c, 502, 456, PRESET_COUNT, 27, 9, "FAVORIETEN")
+        self.volume_knob = Knob(c, 128, 510, 46, "VOLUME", marks=tuple(-135 + 27 * i for i in range(11)))
+        self.tune_knob = Knob(c, 856, 510, 52, "AFSTEMMING")
+        self.keys = PianoKeys(c, 232, 480, 53, 66, 4, KEY_LABELS, font_px=10.5)
+        self.power_lamp = Lamp(c, 714, 494, 8, "AAN")
+        self.net_lamp = Lamp(c, 714, 530, 8, "LIJST")
+        self.status = c.text(457, 572, text="", font=c.font(T.SERIF, 12, "italic"), fill=T.BRASS_LIGHT)
+        self.grip = self._draw_grip(c) if not self.fullscreen else None
+        c.bind("<ButtonPress-1>", self._on_press)
+        c.bind("<B1-Motion>", self._on_motion)
+        c.bind("<ButtonRelease-1>", self._on_release)
+        c.bind("<Double-Button-1>", self._on_double_click)
+        c.bind("<Motion>", self._on_hover)
+        c.bind("<MouseWheel>", self._on_wheel)
+        c.bind("<Button-3>", self._on_right_click)
+        self._cursor, self._hover_preset, self._song_hover = "", None, False
+
+    @staticmethod
+    def _draw_grip(c: ScaledCanvas) -> list:
+        """Three little brass ridges in the corner: drag them to make the radio bigger or smaller."""
+        x0, y0, x1, y1 = GRIP
+        items = []
+        for i, d in enumerate((6, 11, 16)):
+            items.append(c.line(x1 - d + 1, y1 + 1, x1 + 1, y1 - d + 1, fill="#140802", width=2))
+            items.append(c.line(x1 - d, y1, x1, y1 - d, fill=T.BRASS, width=1.6))
+        return items
+
+    def _refresh_all(self) -> None:
+        """Bring a freshly drawn radio up to date with everything we know."""
         self._set_volume(self.volume)
         self._redraw_dial()
         self._sync_keys()
         self._update_status()
         self._retune()
+        self._update_lamps()
 
     def _pick_scale(self) -> float:
         k = self.root.winfo_fpixels("1i") / 96.0
@@ -166,14 +221,8 @@ class RadioApp:
         self.root.destroy()
 
     # ------------------------------------------------------------------ input
-    def _bind_input(self) -> None:
-        c, r = self.c, self.root
-        c.bind("<ButtonPress-1>", self._on_press)
-        c.bind("<B1-Motion>", self._on_motion)
-        c.bind("<ButtonRelease-1>", self._on_release)
-        c.bind("<Motion>", self._on_hover)
-        c.bind("<MouseWheel>", self._on_wheel)
-        c.bind("<Button-3>", self._on_right_click)
+    def _bind_keys(self) -> None:
+        r = self.root
         r.bind("<Left>", lambda e: self._nudge(-1))
         r.bind("<Right>", lambda e: self._nudge(1))
         r.bind("<Shift-Left>", lambda e: self._nudge(-10))
@@ -192,6 +241,13 @@ class RadioApp:
             r.bind(f"<KeyPress-{slot}>", lambda e, n=slot: self._goto_preset(n))
             r.bind(f"<Control-Key-{slot}>", lambda e, n=slot: self._store_preset(n))
         r.bind("<Alt-F4>", lambda e: self.close())
+        for key in ("<Control-plus>", "<Control-equal>", "<Control-KP_Add>"):
+            r.bind(key, lambda e: self._step_zoom(1))
+        for key in ("<Control-minus>", "<Control-KP_Subtract>"):
+            r.bind(key, lambda e: self._step_zoom(-1))
+        r.bind("<Control-Key-0>", lambda e: self._set_zoom(1.0))
+        r.bind("<F11>", lambda e: self._toggle_fullscreen())
+        r.bind("<Escape>", lambda e: self.fullscreen and self._toggle_fullscreen())
 
     def _on_press(self, event) -> None:
         self.root.focus_force()   # borderless windows don't take keyboard focus by themselves
@@ -200,6 +256,10 @@ class RadioApp:
             self._drag = "close"           # acts on release, like a real window button
         elif self.btn_minimize.hit(x, y):
             self._drag = "minimize"
+        elif self.btn_full.hit(x, y):
+            self._drag = "fullscreen"
+        elif self._edge_at(x, y):
+            self._start_resize(self._edge_at(x, y), event)
         elif self.dial.contains(x, y):
             self._drag = "dial"
             self._cancel_seek()
@@ -223,14 +283,16 @@ class RadioApp:
             index = self.keys.key_at(x, y)
             if index is not None:
                 self._press_key(index)
-            else:   # grabbed the wood: move the whole radio
+            elif not self.fullscreen:   # grabbed the wood: move the whole radio
                 self._drag = "move"
                 self._move_offset = (event.x_root - self.root.winfo_x(),
                                      event.y_root - self.root.winfo_y())
 
     def _on_motion(self, event) -> None:
         x, y = self.c.to_base(event)
-        if self._drag == "move":
+        if isinstance(self._drag, tuple) and self._drag[0] == "resize":
+            self._preview_resize(event)
+        elif self._drag == "move":
             dx, dy = self._move_offset
             self.root.geometry(f"+{event.x_root - dx}+{event.y_root - dy}")
         elif self._drag == "dial":
@@ -266,21 +328,35 @@ class RadioApp:
         elif drag == "minimize" and self.btn_minimize.hit(x, y):
             self.btn_minimize.set_hover(False)
             chrome.minimize(self.root)
+        elif drag == "fullscreen" and self.btn_full.hit(x, y):
+            self._toggle_fullscreen()
+        elif isinstance(drag, tuple) and drag[0] == "resize":
+            self._set_zoom(self._preview_k / self.base_k, keep=EDGE_ANCHOR[drag[1]], force=True)
 
     def _on_hover(self, event) -> None:
         x, y = self.c.to_base(event)
         on_close, on_min = self.btn_close.hit(x, y), self.btn_minimize.hit(x, y)
+        on_full = self.btn_full.hit(x, y)
         self.btn_close.set_hover(on_close)
         self.btn_minimize.set_hover(on_min)
+        self.btn_full.set_hover(on_full)
         preset = self.preset_buttons.button_at(x, y)
         if preset != self._hover_preset:
             self._hover_preset = preset
             if preset is not None:
                 self._flash(self._preset_hint(preset))
-        hot = (on_close or on_min or self.dial.contains(x, y) or self.tune_knob.hit(x, y)
+        edge = self._edge_at(x, y)
+        if edge:
+            cursor = EDGE_CURSOR[edge]
+            if cursor != self._cursor:
+                self._cursor = cursor
+                self.c.configure(cursor=cursor)
+                self._flash("Sleep um de radio groter of kleiner te maken  ·  Ctrl + / Ctrl − / Ctrl 0")
+            return
+        hot = (on_close or on_min or on_full or self.dial.contains(x, y) or self.tune_knob.hit(x, y)
                or self.volume_knob.hit(x, y) or self.keys.key_at(x, y) is not None
                or preset is not None or self._hover_song(x, y))
-        cursor = "hand2" if hot else "fleur"   # fleur = 'move' cross over the wood
+        cursor = "hand2" if hot else ("arrow" if self.fullscreen else "fleur")   # fleur = move
         if cursor != self._cursor:
             self._cursor = cursor
             self.c.configure(cursor=cursor)
@@ -288,7 +364,9 @@ class RadioApp:
     def _on_wheel(self, event) -> None:
         x, y = self.c.to_base(event)
         notch = 1 if event.delta > 0 else -1
-        if self.volume_knob.hit(x, y):
+        if event.state & 0x0004:   # Ctrl + wheel: size
+            self._step_zoom(notch)
+        elif self.volume_knob.hit(x, y):
             self._set_volume(self.volume + 4 * notch)
         else:
             self._nudge(notch)
@@ -528,11 +606,13 @@ class RadioApp:
     def _flash(self, text: str) -> None:
         """Show a short message in the status line for a few seconds."""
         self._flash_until = time.monotonic() + FLASH_MS / 1000
+        self._flash_text = text
         self.c.itemconfigure(self.status, text=text)
         self.root.after(FLASH_MS + 50, self._update_status)
 
     def _update_status(self) -> None:
         if time.monotonic() < self._flash_until:
+            self.c.itemconfigure(self.status, text=self._flash_text)   # e.g. after a redraw
             return
         snap = self.snapshot
         if not self.audio.available:
@@ -826,6 +906,7 @@ class RadioApp:
             return None
         try:
             self.volume = max(0.0, min(100.0, float(state.get("volume", self.volume))))
+            self.zoom = float(state.get("zoom", 1.0))
             if state.get("band"):
                 self.tuner.set_band(str(state["band"]))
                 self.tuner.set_position(float(state["khz"]))
@@ -847,4 +928,151 @@ class RadioApp:
             "khz": round(self.tuner.position),
             "stream_id": self.current.stream_id if self.current else "",
             "volume": round(self.volume),
+            "zoom": round(self.zoom, 3),
         })
+
+    # ------------------------------------------------------------------ size and full screen
+    def _max_zoom(self) -> float:
+        _x, _y, mw, mh = chrome.monitor_of(self.root, work=True) if self.c else (
+            0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight())
+        fit = min(mw * 0.98 / BASE_W, mh * 0.98 / BASE_H)
+        return max(1.0, fit / self.base_k)
+
+    def _clamp_zoom(self, zoom: float) -> float:
+        return max(MIN_ZOOM, min(self._max_zoom(), zoom))
+
+    def _step_zoom(self, direction: int) -> None:
+        steps = round(self.zoom / ZOOM_STEP) + direction   # stay on a neat 10% grid
+        self._set_zoom(steps * ZOOM_STEP)
+
+    def _set_zoom(self, zoom: float, keep: tuple[float, float] = (0.5, 0.5), force: bool = False) -> None:
+        """Redraw the radio at another size.
+
+        `keep` is the point of the window that stays where it is, as fractions of its
+        width and height: (0.5, 0.5) the middle, (0, 0) the top-left corner, and so on.
+        """
+        if self.fullscreen:
+            return
+        zoom = self._clamp_zoom(zoom)
+        if abs(zoom - self.zoom) < 1e-3 and not force:
+            if zoom in (MIN_ZOOM, self._max_zoom()):
+                self._flash("Kleiner kan nie" if zoom == MIN_ZOOM else "Groter past nie op 't scherm")
+            return
+        r = self.root
+        r.update_idletasks()   # a resize preview may just have moved the window
+        old_w, old_h = r.winfo_width(), r.winfo_height()
+        x, y = r.winfo_x(), r.winfo_y()
+        self.zoom = zoom
+        self._build(self.base_k * zoom)
+        w, h = int(self.c["width"]), int(self.c["height"])
+        fx, fy = keep
+        x, y = round(x + fx * (old_w - w)), round(y + fy * (old_h - h))
+        mx, my, mw, mh = chrome.monitor_of(r, work=True)   # stay on this monitor
+        x = max(mx, min(x, mx + mw - w))
+        y = max(my, min(y, my + mh - h))
+        r.geometry(f"{w}x{h}+{x}+{y}")
+        self._refresh_all()
+        hint = "  ·  Ctrl 0 = gewoon formaat" if abs(zoom - 1.0) > 1e-3 else ""
+        self._flash(f"Grootte {round(zoom * 100)}%{hint}")
+
+    def _edge_at(self, x: float, y: float) -> str | None:
+        """'n', 'se', ... when the point is on the cabinet's outer rim (or the corner grip)."""
+        if self.fullscreen:
+            return None
+        x0, y0, x1, y1, rim = RIM
+        if not (x0 - 2 <= x <= x1 + 8 and y0 - 2 <= y <= y1 + 8):   # + the shadow
+            return None
+        gx0, gy0, gx1, gy1 = GRIP
+        if gx0 - 4 <= x <= gx1 + 6 and gy0 - 4 <= y <= gy1 + 6:
+            return "se"
+        ns = "n" if y < y0 + rim else ("s" if y > y1 - rim else "")
+        we = "w" if x < x0 + rim else ("e" if x > x1 - rim else "")
+        # Near a rounded corner the rim is a corner even a bit further along the edge.
+        if ns and not we:
+            we = "w" if x < x0 + 50 else ("e" if x > x1 - 50 else "")
+        elif we and not ns:
+            ns = "n" if y < y0 + 50 else ("s" if y > y1 - 50 else "")
+        return (ns + we) or None
+
+    def _start_resize(self, edge: str, event) -> None:
+        """Grab an edge: remember the point that stays put and how far the mouse is from it."""
+        r = self.root
+        fx, fy = EDGE_ANCHOR[edge]
+        w, h = r.winfo_width(), r.winfo_height()
+        anchor = (r.winfo_rootx() + fx * w, r.winfo_rooty() + fy * h)
+        grab = (abs(event.x_root - anchor[0]) or 1, abs(event.y_root - anchor[1]) or 1)
+        self._drag = ("resize", edge, anchor, grab, self.c.k)
+        self._preview_k = self.c.k
+        self.card.stop()   # the stretched preview can't scroll; the redraw restarts it
+        # Remember every text's font and every thick line, to scale those along too.
+        c = self.c
+        self._preview_fonts, self._preview_widths = {}, {}
+        for item in c.find_all():
+            kind = c.type(item)
+            if kind == "text":
+                family, size, *style = c.tk.splitlist(c.itemcget(item, "font"))
+                self._preview_fonts[item] = (family, abs(float(size)), style)
+            elif kind in ("line", "rectangle", "oval", "polygon", "arc"):
+                width = float(c.itemcget(item, "width") or 1)
+                if width > 1:
+                    self._preview_widths[item] = width
+
+    def _preview_resize(self, event) -> None:
+        """While an edge is dragged: stretch what's drawn, text and lines included.
+
+        Much faster than drawing it all again; the real redraw follows on release.
+        """
+        _, edge, (ax, ay), (gx, gy), start_k = self._drag
+        dx, dy = abs(event.x_root - ax) / gx, abs(event.y_root - ay) / gy
+        ratio = dx if edge in ("w", "e") else dy if edge in ("n", "s") else max(dx, dy)
+        k = self._clamp_zoom(start_k * ratio / self.base_k) * self.base_k
+        if abs(k - self._preview_k) < 0.004:
+            return
+        c = self.c
+        c.scale("all", 0, 0, k / self._preview_k, k / self._preview_k)
+        self._preview_k = k
+        f = k / start_k
+        for item, (family, size, style) in self._preview_fonts.items():
+            c.itemconfigure(item, font=(family, -max(1, round(size * f)), *style))
+        for item, width in self._preview_widths.items():
+            c.itemconfigure(item, width=width * f)
+        w, h = round(BASE_W * k), round(BASE_H * k)
+        fx, fy = EDGE_ANCHOR[edge]
+        c.configure(width=w, height=h)
+        self.root.geometry(f"{w}x{h}+{round(ax - fx * w)}+{round(ay - fy * h)}")
+
+    def _on_double_click(self, event) -> None:
+        """Double-click the wood: full screen on/off (like a window's title bar)."""
+        x, y = self.c.to_base(event)
+        on_something = (self.dial.contains(x, y) or self.tune_knob.hit(x, y)
+                        or self.volume_knob.hit(x, y) or self.keys.key_at(x, y) is not None
+                        or self.preset_buttons.button_at(x, y) is not None
+                        or self.card.line_at(x, y) is not None or self._edge_at(x, y)
+                        or self.btn_close.hit(x, y) or self.btn_minimize.hit(x, y)
+                        or self.btn_full.hit(x, y))
+        if on_something:   # a quick second click on a key or knob is just another click
+            self._on_press(event)
+        else:
+            self._drag = None
+            self._toggle_fullscreen()
+
+    def _toggle_fullscreen(self) -> None:
+        r = self.root
+        mx, my, sw, sh = chrome.monitor_of(r)   # the monitor the radio is on now
+        self.fullscreen = not self.fullscreen
+        if self.fullscreen:
+            self._windowed_at = (r.winfo_x(), r.winfo_y())
+            k = min(sw / BASE_W, sh / BASE_H) * 0.97
+            r.configure(bg=T.WALL)
+            self._build(k, background=T.WALL)
+            r.geometry(f"{sw}x{sh}+{mx}+{my}")
+            self._refresh_all()
+            self._flash("Schermvullend  ·  Esc, F11 of dubbelklik op het hout = terug")
+        else:
+            r.configure(bg=chrome.TRANSPARENT)
+            self._build(self.base_k * self.zoom)
+            w, h = int(self.c["width"]), int(self.c["height"])
+            x, y = self._windowed_at or (mx + (sw - w) // 2, my + (sh - h) // 2)
+            r.geometry(f"{w}x{h}+{x}+{y}")
+            self._flash_until = 0.0
+            self._refresh_all()

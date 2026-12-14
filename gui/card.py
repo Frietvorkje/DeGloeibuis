@@ -107,7 +107,13 @@ class StationCard:
                             fill=T.STAMP_RED)
         self.counter = c.text(x1 - 10, y1 - 9, anchor="e", font=c.font(T.SERIF, 10, "italic"),
                               fill="#6b5a40")
-        c.after(SCROLL_FRAME_MS, self._tick)
+        self._job = c.after(SCROLL_FRAME_MS, self._tick)
+
+    def stop(self) -> None:
+        """Stop scrolling (before the canvas is thrown away)."""
+        if self._job is not None:
+            self.c.after_cancel(self._job)
+            self._job = None
 
     def _make_song_button(self, cx: float, cy: float) -> None:
         """A small raised ivory key in front of the song line: ♪ for a song, ? while listening."""
@@ -168,6 +174,6 @@ class StationCard:
         for scroller in (self.title, *self.lines):
             scroller.step(SCROLL_FRAME_MS)
         try:
-            self.c.after(SCROLL_FRAME_MS, self._tick)
+            self._job = self.c.after(SCROLL_FRAME_MS, self._tick)
         except Exception:      # window already closed
-            pass
+            self._job = None

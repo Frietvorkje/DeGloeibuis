@@ -8,7 +8,7 @@ The station list refreshes in the background every minute.
 
 Copyright (C) 2026 Frietvorkje - licensed under the GNU GPL v3 (see LICENSE).
 """
-__version__ = "1.3.0"
+__version__ = "1.4.0"
 
 from engine import (AudioEngine, GeheimezenderScraper, MediaControls, PiratenFmScraper,
                     PlaylistResolver, RegionFinder, SongRecognizer, StationCatalog, StationMonitor,
